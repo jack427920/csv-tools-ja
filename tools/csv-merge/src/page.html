@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>CSVの結合と点検</title>
+<meta name="description" content="列の並びや見出しが違うCSVを1つの表にまとめ、重複や食い違いを知らせます。データはブラウザの外に送りません。">
+<style>
+/*STYLE*/
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+#files{list-style:none;padding:0;margin:12px 0 0}#files li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+section{margin-top:26px}section h2{margin-bottom:6px}
+#map select{min-height:36px;padding:4px}#map .wrap,#sum .wrap{max-height:none}#sum table{width:auto;min-width:0}
+#drop details{margin-top:12px}#drop textarea{height:110px;margin:8px 0}
+.note{border-left:3px solid var(--main);padding-left:10px}
+.check{display:inline-flex;gap:8px;align-items:center;min-height:40px}.check input{width:18px;height:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>CSVの結合と点検</h1>
+<p>列の並びや見出しが違うCSVを1つの表にまとめます。同じ商品が二重に入っている行や、ファイルによって数が違う行には、理由を付けて知らせます。</p>
+<p class="sub">読み込んだ内容はこのブラウザの中だけで処理し、どこにも送りません。最初に入っているのは架空のデータです。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">CSVを追加（複数可）<input type="file" id="file" accept=".csv,.tsv,.txt" multiple></label><button id="clear">全部外す</button><span class="sub">ここにファイルを落としても追加できます。</span></div>
+<ul id="files"></ul>
+<details><summary>Excel やスプレッドシートから貼り付ける</summary>
+<textarea id="paste" aria-label="貼り付ける表" spellcheck="false"></textarea>
+<button id="addpaste">この表を追加</button></details>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<div id="body">
+<section id="map"><h2>列の対応</h2>
+<p class="sub">左が結合後の列です。違っていれば選び直してください。</p>
+<p class="note" id="renamed"></p><p class="note" id="unused"></p>
+<div class="wrap"><table><thead id="mh"></thead><tbody id="mb"></tbody></table></div></section>
+<section><h2>点検</h2>
+<div class="cols"><label>重複を調べる列<select id="key"></select></label><label>合計を確かめる列<select id="total"></select></label></div>
+<div class="bar"><label class="check"><input type="checkbox" id="dropsame">まったく同じ内容の行は、2件目から除く</label></div></section>
+<section id="sum"><h2>件数と合計の照合</h2><div class="wrap"><table><thead id="sh"></thead><tbody id="sb"></tbody></table></div><p id="sumnote"></p></section>
+<section><h2>結合した表</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">結合した表をCSVで保存</button><button id="savecheck">要確認の行だけCSVで保存</button></div>
+<p class="sub">Excel でCSVを直接開くと、商品コードの先頭の0が消えることがあります。「データ」タブの「テキストまたはCSVから」で開き、列を文字列にしてください。</p></section>
+</div>
+<details><summary>判定のしかた</summary>
+<ul>
+<li>見出しは、全角と半角、空白の違いをそろえてから同じ列にまとめます。「商品コード」と「品番」のような言い換えもまとめますが、そのことを画面に出します。</li>
+<li>「同じ行」は、全部の列の内容が同じ行です。1,000 と 1000、全角と半角、重複を調べる列の大文字と小文字は同じとみなします。二重に入ったのか、本当に2件あるのかは表だけでは分からないので、除くかどうかは選べます。</li>
+<li>同じ商品コードなのに数や名前が違う行は、どちらが正しいかを決めず、両方を「要確認」にします。</li>
+<li>先頭の0だけが違うコード、4.90123E+12 のように桁が失われたコード、空欄のコードも「要確認」です。</li>
+<li>「何件目」は、見出しと空行を除いて数えた順番です。</li>
+</ul></details>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const SAMPLE = [['本店.csv', `商品コード,商品名,在庫数,単価
+00101,ガムテープ 布,12,380
+00102,段ボール 60サイズ,"1,200",95
+00103,緩衝材 ロール,8,1480
+00104,ラベルシール A4,40,620`], ['倉庫.csv', `品番,品名,単価,在庫,棚番
+00102,段ボール 60サイズ,95,800,B-02
+00105,結束バンド 100本,240,65,A-11
+101,ガムテープ 布,380,30,A-01
+00106,カッター 替刃,310,欠品,A-12`], ['12月追加分.csv', `商品コード,商品名,在庫数,単価
+00103,緩衝材 ロール,8,1480
+00107,梱包用フィルム,22,890
+,送り状ケース,100,12`]];
+let tables = [], plan = null, rows = [], filter = null;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP', { maximumFractionDigits: 6 });
+const note = (id, text) => { $(id).textContent = text; $(id).hidden = !text; };
+
+function add(name, text) {
+  const t = parseTable(text);
+  if (t.length < 2) return `${name}は、見出しの行とデータが1行以上ないため追加していません。`;
+  let n = name;
+  for (let i = 2; tables.some((x) => x.name === n); i++) n = `${name} (${i})`;
+  tables.push({ name: n, rows: t });
+  return '';
+}
+function replan(msg = '') {
+  $('files').replaceChildren(...tables.map((t, i) => {
+    const li = el('li', `${t.name}（${fmt(t.rows.length - 1)}件）`), b = el('button', '外す');
+    b.setAttribute('aria-label', `${t.name}を外す`);
+    b.onclick = () => { tables.splice(i, 1); replan(); };
+    li.append(b); return li;
+  }));
+  $('body').hidden = !tables.length;
+  if (!tables.length) { $('msg').textContent = msg || 'CSVを追加してください。'; return; }
+  plan = planColumns(tables);
+  const opts = (none) => [new Option(none, -1), ...plan.columns.map((c, i) => new Option(c, i))];
+  const find = (re) => plan.columns.findIndex((c) => re.test(c));
+  $('key').replaceChildren(...opts('使わない（行全体で比べる）')); $('key').value = find(/コード|品番|番号|sku|jan|id$/i);
+  $('total').replaceChildren(...opts('使わない')); $('total').value = find(/在庫|数量|個数|金額|合計/);
+  drawMap(); run(msg);
+}
+function drawMap() {
+  $('mh').replaceChildren(tr(['結合後の列', ...tables.map((t) => t.name)], 'th'));
+  $('mb').replaceChildren(...plan.columns.map((c, ci) => tr([c, ...tables.map((t, ti) => {
+    const s = el('select');
+    s.setAttribute('aria-label', `${c}に入れる${t.name}の列`);
+    s.append(new Option('なし', -1), ...t.rows[0].map((h, i) => new Option(h.trim() || `${i + 1}列目`, i)));
+    s.value = plan.maps[ti][ci];
+    s.onchange = () => {
+      const v = +s.value, m = plan.maps[ti];
+      // 1つの列を2か所に入れない。前の場所は「なし」に戻す
+      if (v >= 0) m.forEach((x, i) => { if (x === v) m[i] = -1; });
+      m[ci] = v; drawMap(); run();
+      $('mb').rows[ci].querySelectorAll('select')[ti].focus();
+    };
+    const td = el('td'); td.append(s); return td;
+  })])));
+}
+const kept = () => ($('dropsame').checked ? rows.filter((r) => r.status !== '同じ行') : rows);
+function run(msg = '') {
+  rows = mergeTables(tables, plan.columns, plan.maps, +$('key').value);
+  filter = null;
+  const used = plan.renamed.filter((r) => { const t = tables.findIndex((x) => x.name === r.table); return tables[t].rows[0][plan.maps[t][plan.columns.indexOf(r.to)]]?.normalize('NFKC').trim() === r.from; });
+  note('renamed', used.length ? `見出しが違う列をまとめました: ${used.map((r) => `${r.table}の「${r.from}」→「${r.to}」`).join('、')}` : '');
+  const un = unusedColumns(tables, plan.maps);
+  note('unused', un.length ? `結果に入らない列があります: ${un.map((u) => `${u.table}の「${u.column}」`).join('、')}` : '');
+  const n = rows.filter((r) => r.status === '要確認').length;
+  $('msg').textContent = [msg, `${tables.length}つの表、${fmt(rows.length)}件をまとめました。確認が要る行は${fmt(n)}件です。`].filter(Boolean).join(' ');
+  draw();
+}
+function draw() {
+  const out = kept(), c = +$('total').value, dropped = rows.length - out.length;
+  const line = (label, list) => { const s = c >= 0 ? sumColumn(list, c) : null; return tr([label, ...[fmt(list.length), ...(s ? [fmt(s.sum), fmt(s.bad)] : [])].map((x) => el('td', x, 'n'))]); };
+  $('sh').replaceChildren(tr(['', '件数', ...(c >= 0 ? [`${plan.columns[c]}の合計`, '数ではない値'] : [])], 'th'));
+  $('sb').replaceChildren(...tables.map((t, i) => line(t.name, rows.filter((r) => r.t === i))), ...(dropped ? [line('除いた同じ行', rows.filter((r) => r.status === '同じ行'))] : []), line('結合した表', out));
+  const bad = c >= 0 ? sumColumn(rows, c).bad : 0;
+  $('sumnote').textContent = bad ? `「${plan.columns[c]}」に数ではない値が${bad}件あります。合計には入れていません。` : '';
+  const kinds = ['そのまま', '要確認', '同じ行'].map((k) => [k, out.filter((r) => r.status === k).length]);
+  $('filters').replaceChildren(...[['すべて', null, out.length], ...kinds.map(([k, n]) => [k, k, n])].map(([label, k, n]) => {
+    const b = el('button', `${label} ${fmt(n)}件`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(header(), 'th'));
+  const list = out.filter((r) => !filter || r.status === filter);
+  $('tbody').replaceChildren(...list.slice(0, 300).map((r) => { const x = tr(cells(r).map((v, i) => el('td', v, i > 2 && /^[\x21-\x7e]{1,16}$/.test(v) ? 'd' : ''))); if (r.status === '要確認') x.className = 'warn'; return x; }));
+  $('more').textContent = list.length > 300 ? `画面には300件まで出しています。残り${fmt(list.length - 300)}件もCSVには入ります。` : '';
+  $('savecheck').disabled = !kinds[1][1];
+}
+const header = () => ['判定', '理由', '元の表', '何件目', ...plan.columns];
+const cells = (r) => [r.status, r.reasons.join('。'), r.table, String(r.no), ...r.values];
+function save(name, list) {
+  const url = URL.createObjectURL(new Blob([toCsv([header(), ...list.map(cells)])], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function open(files) {
+  const msgs = [];
+  for (const f of files) msgs.push(/\.xlsx?$/i.test(f.name) ? `${f.name}はExcelの形式です。CSVで保存し直すか、表をコピーして貼り付けてください。` : add(f.name, decodeBytes(await f.arrayBuffer())));
+  replan(msgs.filter(Boolean).join(' '));
+}
+let sample = true;
+const dropSample = () => { if (sample) { tables = []; sample = false; } };
+$('file').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) { dropSample(); open(f); } };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); dropSample(); open([...e.dataTransfer.files]); };
+$('addpaste').onclick = () => { const v = $('paste').value; if (!v.trim()) return; dropSample(); const m = add('貼り付けた表', v); if (!m) $('paste').value = ''; replan(m); };
+$('clear').onclick = () => { tables = []; sample = false; replan(); };
+$('key').onchange = () => run();
+$('total').onchange = $('dropsame').onchange = draw;
+$('save').onclick = () => save('結合した表.csv', kept());
+$('savecheck').onclick = () => save('要確認.csv', kept().filter((r) => r.status === '要確認'));
+for (const [n, t] of SAMPLE) add(n, t);
+replan();
+}
+</script>
+</body>
+</html>

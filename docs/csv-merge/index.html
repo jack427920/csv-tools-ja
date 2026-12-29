@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>CSVの結合と点検</title>
+<meta name="description" content="列の並びや見出しが違うCSVを1つの表にまとめ、重複や食い違いを知らせます。データはブラウザの外に送りません。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17191a);--ink:light-dark(#1d2021,#e8e9e8);--sub:light-dark(#5a6062,#a4abad);--line:light-dark(#c9cecf,#43494b);--head:light-dark(#eef0f0,#24282a);--main:light-dark(#1f5fa8,#8dbcf0);--onmain:light-dark(#fff,#10202f);--warn:light-dark(#fff2c2,#4a3d10)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Yu Gothic UI","Hiragino Sans","Noto Sans JP",Meiryo,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px 16px 60px}
+h1{font-size:26px;line-height:1.3;margin:0 0 4px}h2{font-size:18px;margin:0}
+p{margin:0 0 12px}.sub{color:var(--sub);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+textarea{width:100%;height:190px;font:14px/1.5 Consolas,"BIZ UDGothic",monospace;padding:8px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);white-space:pre;overflow:auto;resize:vertical}
+textarea.over{outline:2px solid var(--main)}
+label{font-size:14px}.cols{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+select{display:block;font:inherit;padding:6px;min-height:40px;max-width:100%;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink)}
+button,.file{font:inherit;font-size:15px;min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.file:focus-within,button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--main);outline-offset:1px}
+button.go{background:var(--main);border-color:var(--main);color:var(--onmain);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+#out{border-top:1px solid var(--line);padding-top:16px}
+[aria-pressed=true]{border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main);font-weight:700}
+.wrap{overflow:auto;max-height:70vh;border:1px solid var(--line)}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:var(--head);font-weight:600;position:sticky;top:0;white-space:nowrap}
+td:first-child,td.n,td.d{white-space:nowrap}td.n{color:var(--sub);text-align:right}
+tr.warn td{background:var(--warn)}
+details{margin-top:28px}summary{cursor:pointer}li{margin-bottom:4px}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}textarea{height:140px}table{min-width:680px}}
+
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+#files{list-style:none;padding:0;margin:12px 0 0}#files li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+section{margin-top:26px}section h2{margin-bottom:6px}
+#map select{min-height:36px;padding:4px}#map .wrap,#sum .wrap{max-height:none}#sum table{width:auto;min-width:0}
+#drop details{margin-top:12px}#drop textarea{height:110px;margin:8px 0}
+.note{border-left:3px solid var(--main);padding-left:10px}
+.check{display:inline-flex;gap:8px;align-items:center;min-height:40px}.check input{width:18px;height:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>CSVの結合と点検</h1>
+<p>列の並びや見出しが違うCSVを1つの表にまとめます。同じ商品が二重に入っている行や、ファイルによって数が違う行には、理由を付けて知らせます。</p>
+<p class="sub">読み込んだ内容はこのブラウザの中だけで処理し、どこにも送りません。最初に入っているのは架空のデータです。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">CSVを追加（複数可）<input type="file" id="file" accept=".csv,.tsv,.txt" multiple></label><button id="clear">全部外す</button><span class="sub">ここにファイルを落としても追加できます。</span></div>
+<ul id="files"></ul>
+<details><summary>Excel やスプレッドシートから貼り付ける</summary>
+<textarea id="paste" aria-label="貼り付ける表" spellcheck="false"></textarea>
+<button id="addpaste">この表を追加</button></details>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<div id="body">
+<section id="map"><h2>列の対応</h2>
+<p class="sub">左が結合後の列です。違っていれば選び直してください。</p>
+<p class="note" id="renamed"></p><p class="note" id="unused"></p>
+<div class="wrap"><table><thead id="mh"></thead><tbody id="mb"></tbody></table></div></section>
+<section><h2>点検</h2>
+<div class="cols"><label>重複を調べる列<select id="key"></select></label><label>合計を確かめる列<select id="total"></select></label></div>
+<div class="bar"><label class="check"><input type="checkbox" id="dropsame">まったく同じ内容の行は、2件目から除く</label></div></section>
+<section id="sum"><h2>件数と合計の照合</h2><div class="wrap"><table><thead id="sh"></thead><tbody id="sb"></tbody></table></div><p id="sumnote"></p></section>
+<section><h2>結合した表</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">結合した表をCSVで保存</button><button id="savecheck">要確認の行だけCSVで保存</button></div>
+<p class="sub">Excel でCSVを直接開くと、商品コードの先頭の0が消えることがあります。「データ」タブの「テキストまたはCSVから」で開き、列を文字列にしてください。</p></section>
+</div>
+<details><summary>判定のしかた</summary>
+<ul>
+<li>見出しは、全角と半角、空白の違いをそろえてから同じ列にまとめます。「商品コード」と「品番」のような言い換えもまとめますが、そのことを画面に出します。</li>
+<li>「同じ行」は、全部の列の内容が同じ行です。1,000 と 1000、全角と半角、重複を調べる列の大文字と小文字は同じとみなします。二重に入ったのか、本当に2件あるのかは表だけでは分からないので、除くかどうかは選べます。</li>
+<li>同じ商品コードなのに数や名前が違う行は、どちらが正しいかを決めず、両方を「要確認」にします。</li>
+<li>先頭の0だけが違うコード、4.90123E+12 のように桁が失われたコード、空欄のコードも「要確認」です。</li>
+<li>「何件目」は、見出しと空行を除いて数えた順番です。</li>
+</ul></details>
+</main>
+<script>
+{
+/** CSV とタブ区切り（Excel からの貼り付け）を読む。1行目にタブがあればタブ区切りとみなす */
+function parseTable(text) {
+  const s = String(text).replace(/^\uFEFF/, '');
+  const sep = s.split(/\r?\n/, 1)[0].includes('\t') ? '\t' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  const endRow = () => { row.push(cell); cell = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+    else if (c === '"' && cell === '') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; endRow(); }
+    else cell += c;
+  }
+  endRow();
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+  return rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+}
+
+/** UTF-8 として読めなければ Shift_JIS（Excel の CSV）として読む */
+function decodeBytes(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('shift_jis').decode(buf); }
+}
+
+/** Excel で開くための CSV。数式として動く文字で始まる値は、先頭に ' を付けて止める */
+function toCsv(rows) {
+  const cell = (v) => {
+    let t = String(v ?? '');
+    if (/^[=@\t\r]/.test(t) || (/^[+-]/.test(t) && !/^[+-][\d\s().-]*$/.test(t))) t = "'" + t;
+    return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  return '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+// 列の並びや見出しが違う複数の表を1つにまとめる。行は消さず、判断が要る行に理由を付ける。
+const norm = (v) => String(v ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+const headKey = (h) => norm(h).toLowerCase().replace(/[\s_\-・()]/g, '');
+// 見出しの言い換え。意味が変わりうるもの（単価と販売価格など）は入れない
+const ALIASES = [['商品コード', '品番', '商品番号', '商品id', 'sku'], ['商品名', '品名'], ['在庫数', '在庫', '在庫数量', '現在庫'], ['janコード', 'jan', 'バーコード']];
+const aliasOf = (k) => ALIASES.findIndex((g) => g.includes(k));
+
+/** 数として読めれば数、読めなければ null。1,000 や ¥1,000 や 1,000円 も数とみなす */
+function toNumber(v) {
+  const s = norm(v).replace(/^([-+]?)[¥\\]/, '$1').replace(/円$/, '');
+  return /^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : null;
+}
+const sameForm = (v) => norm(v).replace(/^([-+]?\d{1,3}(?:,\d{3})+)(\.\d+)?$/, (t) => t.replace(/,/g, ''));
+
+/**
+ * tables: [{ name, rows }]（rows の1行目は見出し）
+ * 戻り値 columns は結果の列、maps[表][列] は元の列番号（なければ -1）、renamed は見出しが違うのにまとめた列
+ */
+function planColumns(tables) {
+  const columns = [], keys = [], maps = tables.map(() => []), renamed = [];
+  tables.forEach(({ name, rows }, t) => {
+    const used = new Set(), head = rows[0] || [];
+    const take = (c, src) => { maps[t][c] = src; used.add(c); };
+    const add = (label, key, src) => {
+      let n = label;
+      for (let i = 2; columns.includes(n); i++) n = `${label} (${i})`;
+      columns.push(n); keys.push(key); take(columns.length - 1, src);
+    };
+    const rest = [];
+    // 同じ見出しを先に決め、言い換えはその後に当てる
+    head.forEach((h, src) => {
+      const k = headKey(h);
+      if (!k) { if (rows.slice(1).some((r) => norm(r[src]))) rest.push([src, `${name}の${src + 1}列目`, '']); return; }
+      const c = keys.findIndex((x, i) => x === k && !used.has(i));
+      if (c >= 0) take(c, src); else rest.push([src, norm(h), k]);
+    });
+    for (const [src, label, k] of rest) {
+      const g = k ? aliasOf(k) : -1;
+      const c = g < 0 ? -1 : keys.findIndex((x, i) => !used.has(i) && x !== k && aliasOf(x) === g);
+      if (c >= 0) { take(c, src); renamed.push({ table: name, from: label, to: columns[c] }); } else add(label, k, src);
+    }
+  });
+  return { columns, renamed, maps: maps.map((m) => columns.map((_, c) => m[c] ?? -1)) };
+}
+
+/** どの列にも入れていない元の列（空の列は除く） */
+function unusedColumns(tables, maps) {
+  return tables.flatMap(({ name, rows }, t) => (rows[0] || []).flatMap((h, s) =>
+    maps[t].includes(s) || !rows.some((r) => norm(r[s])) ? [] : [{ table: name, column: norm(h) || `${s + 1}列目` }]));
+}
+
+const BROKEN = /^\d(\.\d+)?E\+\d+$/i;
+
+/** key は照合に使う列番号。-1 なら行全体が同じかだけを見る */
+function mergeTables(tables, columns, maps, key = -1) {
+  const rows = [];
+  tables.forEach(({ name, rows: src }, t) => src.slice(1).forEach((r, i) =>
+    rows.push({ table: name, t, no: i + 1, values: columns.map((_, c) => (maps[t][c] >= 0 ? String(r[maps[t][c]] ?? '') : '')), status: 'そのまま', reasons: [] })));
+  const where = (r) => `${r.table}の${r.no}件目`;
+  const check = (r, why) => { r.status = '要確認'; r.reasons.push(why); };
+  const group = (list, f) => { const m = new Map(); for (const r of list) { const k = f(r); m.has(k) ? m.get(k).push(r) : m.set(k, [r]); } return m; };
+  // 照合の列だけは大文字と小文字も区別しない（code と同じ扱い）
+  const sig = (r) => JSON.stringify(r.values.map((v, c) => (c === key ? norm(v).toUpperCase() : sameForm(v))));
+  const markSame = (list) => {
+    const firsts = [];
+    for (const g of group(list, sig).values()) {
+      firsts.push(g[0]);
+      for (const r of g.slice(1)) { r.status = '同じ行'; r.reasons.push(`${where(g[0])}と同じ内容`); }
+    }
+    return firsts;
+  };
+  if (key < 0) { markSame(rows); return rows; }
+
+  const label = columns[key], code = (r) => norm(r.values[key]).toUpperCase(), ok = [];
+  for (const r of rows) {
+    if (!code(r)) check(r, `${label}が空欄`);
+    else if (BROKEN.test(code(r))) check(r, `${label}の桁が失われている（Excelの指数表示）`);
+    else ok.push(r);
+  }
+  const byCode = group(ok, code);
+  for (const g of byCode.values()) {
+    const firsts = markSame(g);
+    if (firsts.length < 2) continue;
+    // 値どうしが違う列と、片方に値がないだけの列を分ける
+    const diff = [], blank = [];
+    columns.forEach((name, c) => {
+      const vals = new Set(firsts.map((r) => sameForm(r.values[c])));
+      if (c === key || vals.size < 2) return;
+      (vals.has('') && vals.size === 2 ? blank : diff).push(name);
+    });
+    const what = [diff.length && `違う列: ${diff.join('、')}`, blank.length && `片方が空欄の列: ${blank.join('、')}`].filter(Boolean).join('。');
+    for (const r of firsts) {
+      const other = firsts.find((x) => x !== r);
+      check(r, `同じ${label}が${firsts.length}通りある。${what}（${where(other)}${firsts.length > 2 ? 'など' : ''}）`);
+    }
+  }
+  const digits = [...byCode.keys()].filter((k) => /^\d+$/.test(k));
+  for (const ks of group(digits, (k) => k.replace(/^0+(?=\d)/, '')).values()) {
+    if (ks.length > 1) for (const k of ks) for (const r of byCode.get(k)) if (r.status !== '同じ行') check(r, `先頭の0だけが違う${label}がある（${ks.join(' / ')}）`);
+  }
+  return rows;
+}
+
+/** 列の合計。数として読めない値は足さずに数える */
+function sumColumn(rows, c) {
+  let sum = 0, bad = 0;
+  for (const r of rows) { const n = toNumber(r.values[c]); if (n !== null) sum += n; else if (norm(r.values[c])) bad++; }
+  return { sum: Number(sum.toFixed(6)), bad };
+}
+
+const $ = (id) => document.getElementById(id);
+const SAMPLE = [['本店.csv', `商品コード,商品名,在庫数,単価
+00101,ガムテープ 布,12,380
+00102,段ボール 60サイズ,"1,200",95
+00103,緩衝材 ロール,8,1480
+00104,ラベルシール A4,40,620`], ['倉庫.csv', `品番,品名,単価,在庫,棚番
+00102,段ボール 60サイズ,95,800,B-02
+00105,結束バンド 100本,240,65,A-11
+101,ガムテープ 布,380,30,A-01
+00106,カッター 替刃,310,欠品,A-12`], ['12月追加分.csv', `商品コード,商品名,在庫数,単価
+00103,緩衝材 ロール,8,1480
+00107,梱包用フィルム,22,890
+,送り状ケース,100,12`]];
+let tables = [], plan = null, rows = [], filter = null;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP', { maximumFractionDigits: 6 });
+const note = (id, text) => { $(id).textContent = text; $(id).hidden = !text; };
+
+function add(name, text) {
+  const t = parseTable(text);
+  if (t.length < 2) return `${name}は、見出しの行とデータが1行以上ないため追加していません。`;
+  let n = name;
+  for (let i = 2; tables.some((x) => x.name === n); i++) n = `${name} (${i})`;
+  tables.push({ name: n, rows: t });
+  return '';
+}
+function replan(msg = '') {
+  $('files').replaceChildren(...tables.map((t, i) => {
+    const li = el('li', `${t.name}（${fmt(t.rows.length - 1)}件）`), b = el('button', '外す');
+    b.setAttribute('aria-label', `${t.name}を外す`);
+    b.onclick = () => { tables.splice(i, 1); replan(); };
+    li.append(b); return li;
+  }));
+  $('body').hidden = !tables.length;
+  if (!tables.length) { $('msg').textContent = msg || 'CSVを追加してください。'; return; }
+  plan = planColumns(tables);
+  const opts = (none) => [new Option(none, -1), ...plan.columns.map((c, i) => new Option(c, i))];
+  const find = (re) => plan.columns.findIndex((c) => re.test(c));
+  $('key').replaceChildren(...opts('使わない（行全体で比べる）')); $('key').value = find(/コード|品番|番号|sku|jan|id$/i);
+  $('total').replaceChildren(...opts('使わない')); $('total').value = find(/在庫|数量|個数|金額|合計/);
+  drawMap(); run(msg);
+}
+function drawMap() {
+  $('mh').replaceChildren(tr(['結合後の列', ...tables.map((t) => t.name)], 'th'));
+  $('mb').replaceChildren(...plan.columns.map((c, ci) => tr([c, ...tables.map((t, ti) => {
+    const s = el('select');
+    s.setAttribute('aria-label', `${c}に入れる${t.name}の列`);
+    s.append(new Option('なし', -1), ...t.rows[0].map((h, i) => new Option(h.trim() || `${i + 1}列目`, i)));
+    s.value = plan.maps[ti][ci];
+    s.onchange = () => {
+      const v = +s.value, m = plan.maps[ti];
+      // 1つの列を2か所に入れない。前の場所は「なし」に戻す
+      if (v >= 0) m.forEach((x, i) => { if (x === v) m[i] = -1; });
+      m[ci] = v; drawMap(); run();
+      $('mb').rows[ci].querySelectorAll('select')[ti].focus();
+    };
+    const td = el('td'); td.append(s); return td;
+  })])));
+}
+const kept = () => ($('dropsame').checked ? rows.filter((r) => r.status !== '同じ行') : rows);
+function run(msg = '') {
+  rows = mergeTables(tables, plan.columns, plan.maps, +$('key').value);
+  filter = null;
+  const used = plan.renamed.filter((r) => { const t = tables.findIndex((x) => x.name === r.table); return tables[t].rows[0][plan.maps[t][plan.columns.indexOf(r.to)]]?.normalize('NFKC').trim() === r.from; });
+  note('renamed', used.length ? `見出しが違う列をまとめました: ${used.map((r) => `${r.table}の「${r.from}」→「${r.to}」`).join('、')}` : '');
+  const un = unusedColumns(tables, plan.maps);
+  note('unused', un.length ? `結果に入らない列があります: ${un.map((u) => `${u.table}の「${u.column}」`).join('、')}` : '');
+  const n = rows.filter((r) => r.status === '要確認').length;
+  $('msg').textContent = [msg, `${tables.length}つの表、${fmt(rows.length)}件をまとめました。確認が要る行は${fmt(n)}件です。`].filter(Boolean).join(' ');
+  draw();
+}
+function draw() {
+  const out = kept(), c = +$('total').value, dropped = rows.length - out.length;
+  const line = (label, list) => { const s = c >= 0 ? sumColumn(list, c) : null; return tr([label, ...[fmt(list.length), ...(s ? [fmt(s.sum), fmt(s.bad)] : [])].map((x) => el('td', x, 'n'))]); };
+  $('sh').replaceChildren(tr(['', '件数', ...(c >= 0 ? [`${plan.columns[c]}の合計`, '数ではない値'] : [])], 'th'));
+  $('sb').replaceChildren(...tables.map((t, i) => line(t.name, rows.filter((r) => r.t === i))), ...(dropped ? [line('除いた同じ行', rows.filter((r) => r.status === '同じ行'))] : []), line('結合した表', out));
+  const bad = c >= 0 ? sumColumn(rows, c).bad : 0;
+  $('sumnote').textContent = bad ? `「${plan.columns[c]}」に数ではない値が${bad}件あります。合計には入れていません。` : '';
+  const kinds = ['そのまま', '要確認', '同じ行'].map((k) => [k, out.filter((r) => r.status === k).length]);
+  $('filters').replaceChildren(...[['すべて', null, out.length], ...kinds.map(([k, n]) => [k, k, n])].map(([label, k, n]) => {
+    const b = el('button', `${label} ${fmt(n)}件`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(header(), 'th'));
+  const list = out.filter((r) => !filter || r.status === filter);
+  $('tbody').replaceChildren(...list.slice(0, 300).map((r) => { const x = tr(cells(r).map((v, i) => el('td', v, i > 2 && /^[\x21-\x7e]{1,16}$/.test(v) ? 'd' : ''))); if (r.status === '要確認') x.className = 'warn'; return x; }));
+  $('more').textContent = list.length > 300 ? `画面には300件まで出しています。残り${fmt(list.length - 300)}件もCSVには入ります。` : '';
+  $('savecheck').disabled = !kinds[1][1];
+}
+const header = () => ['判定', '理由', '元の表', '何件目', ...plan.columns];
+const cells = (r) => [r.status, r.reasons.join('。'), r.table, String(r.no), ...r.values];
+function save(name, list) {
+  const url = URL.createObjectURL(new Blob([toCsv([header(), ...list.map(cells)])], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function open(files) {
+  const msgs = [];
+  for (const f of files) msgs.push(/\.xlsx?$/i.test(f.name) ? `${f.name}はExcelの形式です。CSVで保存し直すか、表をコピーして貼り付けてください。` : add(f.name, decodeBytes(await f.arrayBuffer())));
+  replan(msgs.filter(Boolean).join(' '));
+}
+let sample = true;
+const dropSample = () => { if (sample) { tables = []; sample = false; } };
+$('file').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) { dropSample(); open(f); } };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); dropSample(); open([...e.dataTransfer.files]); };
+$('addpaste').onclick = () => { const v = $('paste').value; if (!v.trim()) return; dropSample(); const m = add('貼り付けた表', v); if (!m) $('paste').value = ''; replan(m); };
+$('clear').onclick = () => { tables = []; sample = false; replan(); };
+$('key').onchange = () => run();
+$('total').onchange = $('dropsame').onchange = draw;
+$('save').onclick = () => save('結合した表.csv', kept());
+$('savecheck').onclick = () => save('要確認.csv', kept().filter((r) => r.status === '要確認'));
+for (const [n, t] of SAMPLE) add(n, t);
+replan();
+}
+</script>
+</body>
+</html>
