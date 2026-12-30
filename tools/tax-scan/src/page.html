@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>食品の消費税1% 商品説明に残る「8%」「税込◯円」を探す</title>
+<meta name="description" content="ネットショップの商品CSVを入れると、商品説明に残った「8%」や「税込◯円」を商品ごとに一覧にします。ShopifyとBASEの商品CSVに対応。データは外に送りません。">
+<style>
+/*STYLE*/
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+#drop details{margin-top:12px}#drop textarea{height:110px;margin:8px 0}
+.note{border-left:3px solid var(--main);padding-left:10px}
+mark{background:var(--warn);color:inherit;font-weight:700;padding:0 2px}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>商品説明に残る「8%」「税込◯円」を探す</h1>
+<p>食品を売るネットショップ向けです。商品CSVを入れると、2027年4月1日の消費税率の変更で見直しが要りそうな表記を、商品ごとに一覧にします。</p>
+<p class="sub">読み込んだ内容はこのブラウザの中だけで処理し、どこにも送りません。最初に入っているのは架空のデータです。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">商品CSVを選ぶ<input type="file" id="file" accept=".csv,.tsv,.txt"></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+<details><summary>商品CSVの出し方</summary>
+<ul>
+<li>Shopify: 管理画面の「商品管理」にある「エクスポート」。商品説明は Description（古い形式では Body (HTML)）の列に入ります。</li>
+<li>BASE:「CSV商品管理 App」でダウンロード。項目を選ぶときに「説明」を入れてください。</li>
+<li>ほかの店のCSVも、1行目が見出しなら読めます。商品説明の列が入っているかを確かめてください。</li>
+</ul></details>
+<details><summary>Excel やスプレッドシートから貼り付ける</summary>
+<textarea id="paste" aria-label="貼り付ける表" spellcheck="false"></textarea>
+<button id="addpaste">この表を調べる</button></details>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<p class="note" id="nodesc"></p><p class="note" id="imgs"></p>
+<section id="body"><h2>見つかった表記</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button></div></section>
+<section><h2>直す前に</h2>
+<ul>
+<li>このツールは、書かれている場所を示すだけです。どの商品が1%になるか、価格をいくらにするかは判断しません。</li>
+<li>「8%」をまとめて「1%」に置き換えるのは避けてください。酒類や外食は1%の対象外です。通信販売には、4月1日より後に届けても8%のままになる取引があります。</li>
+<li>前の税率での税込表示は、条件つきで5月31日まで認められる特例があります。条件は国税庁の資料で確かめてください。</li>
+</ul>
+<p>国税庁: <a href="https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/0026008-127_leaflet.pdf">リーフレット</a>、<a href="https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/0026008-127_qa.pdf">Q&amp;A</a>（どちらもPDF）。自分の店の場合は、税理士か税務署に確かめてください。</p></section>
+<details><summary>探し方と、見つけられないもの</summary>
+<ul>
+<li>探すのは「税込1,080円」「1,080円（税込）」のような金額、「8%」、「1.08」での計算、「軽減税率」です。全角と半角の違いはそろえてから探します。</li>
+<li>近くに「税」の字がない8%や、「8%OFF」は「税以外かもしれない8%」に分けます。</li>
+<li>画像の中の文字は読めません。画像の数だけを知らせます。</li>
+<li>「税込」と書いていない金額（「1個540円」など）は出しません。税込か税抜かが、文章だけでは分からないためです。</li>
+<li>CSVに入らない場所（お知らせ、送料の案内、店のトップページ、メールの文面）は、別に見てください。</li>
+<li>色やサイズ違いの行に同じ説明が入っているときは、1回だけ出します。「何件目」は、見出しと空行を除いて数えた順番です。</li>
+</ul></details>
+<p class="sub">見つけられなかった書き方や、読めないCSVがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です）。</p>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const SAMPLE = `URL handle,Title,Description,Price
+umeboshi,はちみつ梅干し,"<p>紀州産の梅を使いました。塩分8%の甘口です。</p><p>200g <b>1,080</b>円（税込）／ 400g 1,980円（税込）</p>",1080
+umeboshi,,,1980
+miso,手づくり味噌 750g,"<p>価格は軽減税率8%で計算しています。</p><p>送料は全国一律 税込880円です。</p><img src=""miso.jpg"" alt=""味噌の写真"">",972
+senbei,お試しせんべい 税込540円,<p>国産のお米だけで焼いています。</p>,540
+cha,深蒸し茶 100g,<p>静岡県産。今だけ8%OFF。</p><img src=""cha1.jpg""><img src=""cha2.jpg"">,1296
+nori,焼き海苔 10枚,<p>有明海産です。</p>,756`;
+let res = null, filter = null;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const note = (id, text) => { $(id).textContent = text; $(id).hidden = !text; };
+
+function load(name, text) {
+  const rows = parseTable(text);
+  res = null; filter = null; $('body').hidden = true; note('nodesc', ''); note('imgs', '');
+  if (rows.length < 2) { $('msg').textContent = `${name}には、見出しの行とデータが1行以上ありません。`; return; }
+  res = scanTable(rows);
+  $('msg').textContent = `${name}: ${fmt(res.products)}商品を調べ、${fmt(res.hitProducts)}商品で${fmt(res.marks.length)}か所見つかりました。`;
+  note('nodesc', res.hasDescription ? '' : '商品説明の列が見当たりません。説明の中の表記は調べられていないので、説明を含めてCSVを出し直してください。');
+  note('imgs', res.images ? `${fmt(res.imageProducts)}商品の説明に、画像が${fmt(res.images)}枚あります。画像の中の文字は読めないので、目で確かめてください。` : '');
+  $('body').hidden = !res.marks.length;
+  draw();
+}
+function draw() {
+  const kinds = ['税込の金額', '税率8%', '1.08での計算', '軽減税率の説明', '税以外かもしれない8%'].filter((k) => res.marks.some((m) => m.kind === k)).map((k) => [k, k, res.marks.filter((m) => m.kind === k).length]);
+  $('filters').replaceChildren(...[['すべて', null, res.marks.length], ...kinds].map(([label, k, n]) => {
+    const b = el('button', `${label} ${fmt(n)}か所`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(['商品', '見つかった所', '種類', '列', '何件目', '注意'], 'th'));
+  const list = res.marks.filter((m) => !filter || m.kind === filter);
+  $('tbody').replaceChildren(...list.slice(0, 300).map((m) => {
+    const p = el('td'); p.append(m.before, el('mark', m.hit), m.after);
+    return tr([m.name, p, m.kind, el('td', m.column, 'd'), el('td', fmt(m.no), 'n'), m.memo]);
+  }));
+  $('more').textContent = list.length > 300 ? `画面には300か所まで出しています。残り${fmt(list.length - 300)}か所もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const rows = [['商品', '商品の番号', '見つかった所', '前後の文', '種類', '列', '何件目', '注意', '確認した'], ...res.marks.map((m) => [m.name, m.code, m.hit, m.before + m.hit + m.after, m.kind, m.column, m.no, m.memo, ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = '税の表記の一覧.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+async function open(f) {
+  if (/\.(xlsx?|zip)$/i.test(f.name)) { load(f.name, ''); $('msg').textContent = `${f.name}は読めない形式です。CSVで保存し直すか、表をコピーして貼り付けてください。`; return; }
+  load(f.name, decodeBytes(await f.arrayBuffer()));
+}
+$('file').onchange = (e) => { const f = e.target.files[0]; if (f) open(f); e.target.value = ''; };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files[0]); };
+$('addpaste').onclick = () => { const v = $('paste').value; if (v.trim()) load('貼り付けた表', v); };
+load('見本（架空の店）', SAMPLE);
+}
+</script>
+</body>
+</html>

@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tools/list-match/test/ tools/csv-merge/test/",
-    "build": "node tools/list-match/build.js && node tools/csv-merge/build.js && node copy-docs.js"
+    "test": "node --test tools/list-match/test/ tools/csv-merge/test/ tools/tax-scan/test/",
+    "build": "node tools/list-match/build.js && node tools/csv-merge/build.js && node tools/tax-scan/build.js && node copy-docs.js"
   },
   "license": "MIT"
 }
