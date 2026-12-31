@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>VBScriptの廃止で止まるExcelマクロを探す</title>
+<meta name="description" content="マクロ入りのExcelファイルをまとめて入れると、VBScriptの廃止で止まるおそれのある行を、ファイルと行番号付きで一覧にします。ファイルは外に送らず、マクロも実行しません。">
+<style>
+/*STYLE*/
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+.note{border-left:3px solid var(--main);padding-left:10px}
+code{font-family:Consolas,"BIZ UDGothic",monospace;overflow-wrap:anywhere}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>VBScriptの廃止で止まるExcelマクロを探す</h1>
+<p>2027年のWindows 11の年次アップグレードから、VBScriptが最初から無効になる予定です。マクロ入りのファイルをまとめて入れると、影響を受けそうな行を一覧にします。</p>
+<p class="sub">ファイルはこのブラウザの中だけで読み、どこにも送りません。マクロは実行しません。最初に出ているのは架空の見本です。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">ファイルを選ぶ<input type="file" id="file" multiple accept=".xlsm,.xlsb,.xlam,.xltm,.xls,.xla,.xlt,.docm,.dotm,.doc,.dot,.pptm,.ppam,.bas,.cls,.frm,.vbs,.bat,.cmd,.ps1"></label><label class="file">フォルダごと選ぶ<input type="file" id="folder" webkitdirectory></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="bad"><h2>調べられなかったファイル</h2><ul id="badlist"></ul></section>
+<section id="body"><h2>見つかった行</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button></div></section>
+<section><h2>見つかったら</h2>
+<ul>
+<li>正規表現（RegExp）: Microsoft 365 をバージョン2508以降に上げれば、そのまま動きます。版は、Excelの「ファイル」の「アカウント」で見られます。買い切り版のOfficeの扱いは、Microsoftの記事に書かれていません。</li>
+<li>.vbs の呼び出し: 中の処理をVBAかPowerShellに移します。</li>
+<li>直した後は、VBScriptを無効にしたパソコンで一度動かして確かめてください。</li>
+</ul>
+<p>出典: <a href="https://devblogs.microsoft.com/microsoft365dev/how-to-prepare-vba-projects-for-vbscript-deprecation/">VBAの準備（Microsoft、英語）</a>、<a href="https://news.mynavi.jp/techplus/article/20261221-5550435/">時期の解説（マイナビニュース、2026年12月21日）</a>。予定は変わることがあります。</p></section>
+<details><summary>探し方と、見つけられないもの</summary>
+<ul>
+<li>探すのは、VBScript.RegExp と参照設定の「Microsoft VBScript Regular Expressions」、.vbs・wscript・cscript の呼び出し、Script Control です。コメントの中は数えません。</li>
+<li>Scripting.Dictionary、FileSystemObject、WScript.Shell だけを使う行は出しません。廃止されるのは vbscript.dll で、これらは別の部品です。</li>
+<li>"VB" と "Script" を別々につないで作る名前や、セルに書いたファイル名から呼ぶ .vbs は見つけられません。</li>
+<li>タスク スケジューラやログオン スクリプトからの呼び出しは、別に見てください。</li>
+<li>開くときのパスワードが付いたファイルと、Access のファイルは読めません。</li>
+<li>行番号は、VBAの編集画面と同じ数え方です。</li>
+<li>0件でも、止まらないことの保証にはなりません。</li>
+</ul></details>
+<p class="sub">見つけられなかった書き方や、読めないファイルがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です。ファイルそのものは載せないでください）。</p>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const OFFICE = /\.(xls[mb]|xlam|xltm|xl[sat]|do[ct]m|do[ct]|pptm|ppam|potm|ppsm|ppt)$/i, CODE = /\.(bas|cls|frm)$/i, SCRIPT = /\.(bat|cmd|ps1)$/i;
+let hits = [], filter = null;
+
+async function check(f) {
+  const file = f.webkitRelativePath || f.name;
+  if (/\.vbs$/i.test(f.name)) return [{ file, kind: 'vbs', where: '', line: null, text: 'VBScriptのファイル' }];
+  const buf = await f.arrayBuffer();
+  let found;
+  if (OFFICE.test(f.name)) { const p = await readOffice(buf); found = p ? scanProject(p) : []; }
+  else found = CODE.test(f.name) ? scanCode(decodeBytes(buf)) : scanScript(decodeBytes(buf));
+  return found.map((h) => ({ file, ...h }));
+}
+async function open(list) {
+  const all = [...list], files = all.filter((f) => !f.name.startsWith('~$') && (OFFICE.test(f.name) || CODE.test(f.name) || SCRIPT.test(f.name) || /\.vbs$/i.test(f.name))), bad = [];
+  hits = []; filter = null;
+  if (!files.length) { $('msg').textContent = '調べられるファイルがありません。.xlsm や .xls などを選んでください。'; $('body').hidden = $('bad').hidden = true; return; }
+  for (const [i, f] of files.entries()) {
+    $('msg').textContent = `${fmt(files.length)}件中 ${fmt(i + 1)}件目を調べています。`;
+    try { hits.push(...await check(f)); } catch (e) { bad.push(`${f.webkitRelativePath || f.name}: ${e instanceof RangeError ? 'ファイルが壊れているようです' : e.message}`); }
+  }
+  const hitFiles = new Set(hits.map((h) => h.file)).size, other = all.length - files.length;
+  $('msg').textContent = `${fmt(files.length - bad.length)}件を調べ、${fmt(hitFiles)}件のファイルで${fmt(hits.length)}か所見つかりました。${bad.length ? `${fmt(bad.length)}件は調べられませんでした。` : ''}${other ? `対象外の${fmt(other)}件は飛ばしました。` : ''}`;
+  $('badlist').replaceChildren(...bad.map((b) => el('li', b)));
+  $('bad').hidden = !bad.length;
+  draw();
+}
+function draw() {
+  $('body').hidden = !hits.length;
+  const kinds = Object.keys(KINDS).filter((k) => hits.some((h) => h.kind === k)).map((k) => [KINDS[k].label, k, hits.filter((h) => h.kind === k).length]);
+  $('filters').replaceChildren(...[['すべて', null, hits.length], ...kinds].map(([label, k, n]) => {
+    const b = el('button', `${label} ${fmt(n)}か所`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(['ファイル', '場所', '見つかった行', '種類', 'どうなるか'], 'th'));
+  const list = hits.filter((h) => !filter || h.kind === filter);
+  $('tbody').replaceChildren(...list.slice(0, 300).map((h) => {
+    const c = el('td'); c.append(el('code', h.text.length > 200 ? h.text.slice(0, 200) + '…' : h.text));
+    return tr([h.file, [h.where, h.line && `${h.line}行目`].filter(Boolean).join(' '), c, KINDS[h.kind].label, KINDS[h.kind].then]);
+  }));
+  $('more').textContent = list.length > 300 ? `画面には300か所まで出しています。残り${fmt(list.length - 300)}か所もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const rows = [['ファイル', '場所', '行', '見つかった行', '種類', 'どうなるか', '確認した'], ...hits.map((h) => [h.file, h.where, h.line ?? '', h.text, KINDS[h.kind].label, KINDS[h.kind].then, ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = 'VBScriptの点検.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+for (const id of ['file', 'folder']) $(id).onchange = async (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) await open(l); };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files); };
+
+const SAMPLE = {
+  '見積書.xlsm': { refs: ['*\\G{3F4DACA7-160D-11D2-A8E9-00104B365C9F}#5.5#0#C:\\Windows\\System32\\vbscript.dll\\3#Microsoft VBScript Regular Expressions 5.5'], modules: [{ name: '入力チェック', code: 'Sub 郵便番号を確認()\n  Dim re As New RegExp\n  re.Pattern = "^\\d{3}-\\d{4}$"\nEnd Sub' }] },
+  '在庫表.xls': { refs: [], modules: [{ name: 'Module1', code: 'Sub 品番を整える()\n  Dim re As Object\n  Set re = CreateObject("VBScript.RegExp")\nEnd Sub' }] },
+  '日報.xlsm': { refs: [], modules: [{ name: 'ThisWorkbook', code: 'Sub 送信()\n  Shell "wscript.exe " & ThisWorkbook.Path & "\\send.vbs"\nEnd Sub' }] },
+};
+hits = Object.entries(SAMPLE).flatMap(([file, p]) => scanProject(p).map((h) => ({ file, ...h })));
+$('bad').hidden = true;
+$('msg').textContent = `見本（架空のファイル）: 3件のファイルで${hits.length}か所見つかりました。`;
+draw();
+}
+</script>
+</body>
+</html>

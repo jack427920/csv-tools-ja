@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>VBScriptの廃止で止まるExcelマクロを探す</title>
+<meta name="description" content="マクロ入りのExcelファイルをまとめて入れると、VBScriptの廃止で止まるおそれのある行を、ファイルと行番号付きで一覧にします。ファイルは外に送らず、マクロも実行しません。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17191a);--ink:light-dark(#1d2021,#e8e9e8);--sub:light-dark(#5a6062,#a4abad);--line:light-dark(#c9cecf,#43494b);--head:light-dark(#eef0f0,#24282a);--main:light-dark(#1f5fa8,#8dbcf0);--onmain:light-dark(#fff,#10202f);--warn:light-dark(#fff2c2,#4a3d10)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Yu Gothic UI","Hiragino Sans","Noto Sans JP",Meiryo,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px 16px 60px}
+h1{font-size:26px;line-height:1.3;margin:0 0 4px}h2{font-size:18px;margin:0}
+p{margin:0 0 12px}.sub{color:var(--sub);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+textarea{width:100%;height:190px;font:14px/1.5 Consolas,"BIZ UDGothic",monospace;padding:8px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);white-space:pre;overflow:auto;resize:vertical}
+textarea.over{outline:2px solid var(--main)}
+label{font-size:14px}.cols{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+select{display:block;font:inherit;padding:6px;min-height:40px;max-width:100%;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink)}
+button,.file{font:inherit;font-size:15px;min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.file:focus-within,button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--main);outline-offset:1px}
+button.go{background:var(--main);border-color:var(--main);color:var(--onmain);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+#out{border-top:1px solid var(--line);padding-top:16px}
+[aria-pressed=true]{border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main);font-weight:700}
+.wrap{overflow:auto;max-height:70vh;border:1px solid var(--line)}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:var(--head);font-weight:600;position:sticky;top:0;white-space:nowrap}
+td:first-child,td.n,td.d{white-space:nowrap}td.n{color:var(--sub);text-align:right}
+tr.warn td{background:var(--warn)}
+details{margin-top:28px}summary{cursor:pointer}li{margin-bottom:4px}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}textarea{height:140px}table{min-width:680px}}
+
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+.note{border-left:3px solid var(--main);padding-left:10px}
+code{font-family:Consolas,"BIZ UDGothic",monospace;overflow-wrap:anywhere}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>VBScriptの廃止で止まるExcelマクロを探す</h1>
+<p>2027年のWindows 11の年次アップグレードから、VBScriptが最初から無効になる予定です。マクロ入りのファイルをまとめて入れると、影響を受けそうな行を一覧にします。</p>
+<p class="sub">ファイルはこのブラウザの中だけで読み、どこにも送りません。マクロは実行しません。最初に出ているのは架空の見本です。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">ファイルを選ぶ<input type="file" id="file" multiple accept=".xlsm,.xlsb,.xlam,.xltm,.xls,.xla,.xlt,.docm,.dotm,.doc,.dot,.pptm,.ppam,.bas,.cls,.frm,.vbs,.bat,.cmd,.ps1"></label><label class="file">フォルダごと選ぶ<input type="file" id="folder" webkitdirectory></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="bad"><h2>調べられなかったファイル</h2><ul id="badlist"></ul></section>
+<section id="body"><h2>見つかった行</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button></div></section>
+<section><h2>見つかったら</h2>
+<ul>
+<li>正規表現（RegExp）: Microsoft 365 をバージョン2508以降に上げれば、そのまま動きます。版は、Excelの「ファイル」の「アカウント」で見られます。買い切り版のOfficeの扱いは、Microsoftの記事に書かれていません。</li>
+<li>.vbs の呼び出し: 中の処理をVBAかPowerShellに移します。</li>
+<li>直した後は、VBScriptを無効にしたパソコンで一度動かして確かめてください。</li>
+</ul>
+<p>出典: <a href="https://devblogs.microsoft.com/microsoft365dev/how-to-prepare-vba-projects-for-vbscript-deprecation/">VBAの準備（Microsoft、英語）</a>、<a href="https://news.mynavi.jp/techplus/article/20261221-5550435/">時期の解説（マイナビニュース、2026年12月21日）</a>。予定は変わることがあります。</p></section>
+<details><summary>探し方と、見つけられないもの</summary>
+<ul>
+<li>探すのは、VBScript.RegExp と参照設定の「Microsoft VBScript Regular Expressions」、.vbs・wscript・cscript の呼び出し、Script Control です。コメントの中は数えません。</li>
+<li>Scripting.Dictionary、FileSystemObject、WScript.Shell だけを使う行は出しません。廃止されるのは vbscript.dll で、これらは別の部品です。</li>
+<li>"VB" と "Script" を別々につないで作る名前や、セルに書いたファイル名から呼ぶ .vbs は見つけられません。</li>
+<li>タスク スケジューラやログオン スクリプトからの呼び出しは、別に見てください。</li>
+<li>開くときのパスワードが付いたファイルと、Access のファイルは読めません。</li>
+<li>行番号は、VBAの編集画面と同じ数え方です。</li>
+<li>0件でも、止まらないことの保証にはなりません。</li>
+</ul></details>
+<p class="sub">見つけられなかった書き方や、読めないファイルがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です。ファイルそのものは載せないでください）。</p>
+</main>
+<script>
+{
+/** CSV とタブ区切り（Excel からの貼り付け）を読む。1行目にタブがあればタブ区切りとみなす */
+function parseTable(text) {
+  const s = String(text).replace(/^\uFEFF/, '');
+  const sep = s.split(/\r?\n/, 1)[0].includes('\t') ? '\t' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  const endRow = () => { row.push(cell); cell = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+    else if (c === '"' && cell === '') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; endRow(); }
+    else cell += c;
+  }
+  endRow();
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+  return rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+}
+
+/** UTF-8 として読めなければ Shift_JIS（Excel の CSV）として読む */
+function decodeBytes(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('shift_jis').decode(buf); }
+}
+
+/** Excel で開くための CSV。数式として動く文字で始まる値は、先頭に ' を付けて止める */
+function toCsv(rows) {
+  const cell = (v) => {
+    let t = String(v ?? '');
+    if (/^[=@\t\r]/.test(t) || (/^[+-]/.test(t) && !/^[+-][\d\s().-]*$/.test(t))) t = "'" + t;
+    return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  return '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+// zip の読み書き。書くときは圧縮しない（写真はもともと圧縮済みのため）
+const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** zip の中のファイルを返す。[{ name, bytes }] */
+async function readZip(buffer) {
+  const v = new DataView(buffer), u = new Uint8Array(buffer);
+  let e = buffer.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('zipとして読めませんでした');
+  const count = v.getUint16(e + 10, true), files = [];
+  let p = v.getUint32(e + 16, true);
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > buffer.byteLength || v.getUint32(p, true) !== 0x02014b50) throw new Error('zipの目次が壊れています');
+    const method = v.getUint16(p + 10, true), crc = v.getUint32(p + 16, true), size = v.getUint32(p + 20, true);
+    const nameLen = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (name.endsWith('/')) continue;
+    const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
+    let bytes = u.slice(start, start + size);
+    if (method === 8) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) throw new Error(`${name} は読めない圧縮形式です`);
+    if (crc32(bytes) !== crc) throw new Error(`${name} が壊れています。もう一度ダウンロードしてください`);
+    files.push({ name, bytes });
+  }
+  return files;
+}
+
+/** 1つずつ足して、最後に Blob にする。4GB を超える zip は作らない */
+class ZipWriter {
+  constructor(date = new Date()) {
+    this.parts = []; this.dir = []; this.at = 0; this.count = 0;
+    this.time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
+    this.day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  }
+  add(name, data) {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    const n = new TextEncoder().encode(name);
+    if (this.at + bytes.length > 0xf0000000 || this.count >= 65000) throw new Error('大きすぎるため、1つのzipに入りません');
+    const common = (v, o) => {
+      v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 4, 0, true);
+      v.setUint16(o + 6, this.time, true); v.setUint16(o + 8, this.day, true);
+      v.setUint32(o + 10, crc, true); v.setUint32(o + 14, bytes.length, true); v.setUint32(o + 18, bytes.length, true);
+      v.setUint16(o + 22, n.length, true);
+    };
+    const crc = crc32(bytes);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); common(h, 4);
+    const d = new DataView(new ArrayBuffer(46)); d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); common(d, 6); d.setUint32(42, this.at, true);
+    // Blob にしておくと、大きいときにブラウザがメモリの外へ逃がせる
+    this.parts.push(new Blob([h.buffer, n, bytes])); this.dir.push(d.buffer, n);
+    this.at += 30 + n.length + bytes.length; this.count++;
+  }
+  finish() {
+    const dir = new Blob(this.dir), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, this.count, true); e.setUint16(10, this.count, true);
+    e.setUint32(12, dir.size, true); e.setUint32(16, this.at, true);
+    return new Blob([...this.parts, dir, e.buffer], { type: 'application/zip' });
+  }
+}
+// Office のファイルから VBA の文字を取り出す。形式は MS-CFB と MS-OVBA の公開仕様による。実行はしない。
+
+
+/** 古い Office 形式（CFB）の中のファイルを { 'VBA/dir': bytes } の形で返す */
+function readCfb(u) {
+  const v = new DataView(u.buffer, u.byteOffset, u.byteLength), END = 0xfffffffa;
+  const size = 1 << v.getUint16(30, true), mini = 1 << v.getUint16(32, true), cutoff = v.getUint32(56, true);
+  const at = (n) => (n + 1) * size;
+  const limit = Math.ceil(u.length / size) + 1;
+  const fatAt = [];
+  for (let i = 0; i < 109; i++) fatAt.push(v.getUint32(76 + i * 4, true));
+  for (let d = v.getUint32(68, true), k = 0; d < END && k < limit; k++) {
+    for (let i = 0; i < size / 4 - 1; i++) fatAt.push(v.getUint32(at(d) + i * 4, true));
+    d = v.getUint32(at(d) + size - 4, true);
+  }
+  const fat = [];
+  for (const s of fatAt) if (s < END) for (let i = 0; i < size / 4; i++) { const p = at(s) + i * 4; fat.push(p + 4 <= u.length ? v.getUint32(p, true) : 0xffffffff); }
+  const join = (list) => { const out = new Uint8Array(list.reduce((n, b) => n + b.length, 0)); let p = 0; for (const b of list) { out.set(b, p); p += b.length; } return out; };
+  const chain = (s, table, get) => {
+    const list = [];
+    for (let k = 0; s < END; k++) { if (k > table.length || table[s] === undefined) throw new Error('ファイルの中の目次が壊れています'); list.push(get(s)); s = table[s]; }
+    return join(list);
+  };
+  const read = (s) => chain(s, fat, (n) => u.subarray(at(n), at(n) + size));
+  const dir = read(v.getUint32(48, true)), dv = new DataView(dir.buffer);
+  const miniFatBytes = v.getUint32(64, true) ? read(v.getUint32(60, true)) : new Uint8Array(0), mv = new DataView(miniFatBytes.buffer);
+  const miniFat = Array.from({ length: miniFatBytes.length / 4 }, (_, i) => mv.getUint32(i * 4, true));
+  const entry = (i) => {
+    const p = i * 128, len = dv.getUint16(p + 64, true);
+    return { name: new TextDecoder('utf-16le').decode(dir.subarray(p, p + Math.max(0, len - 2))), type: dir[p + 66], left: dv.getUint32(p + 68, true), right: dv.getUint32(p + 72, true), child: dv.getUint32(p + 76, true), start: dv.getUint32(p + 116, true), size: dv.getUint32(p + 120, true) };
+  };
+  const root = entry(0), box = root.start < END ? read(root.start) : new Uint8Array(0);
+  const files = {}, seen = new Set(), todo = [[root.child, '']];
+  while (todo.length) {
+    const [i, path] = todo.pop();
+    if (i >= dir.length / 128 || seen.has(i)) continue;
+    seen.add(i);
+    const e = entry(i), name = path + e.name;
+    todo.push([e.left, path], [e.right, path]);
+    if (e.type === 1) todo.push([e.child, name + '/']);
+    // 中身は使うときに読む（大きいブックの本体は読まない）
+    else if (e.type === 2) Object.defineProperty(files, name, { enumerable: true, get: () => (e.size === 0 ? new Uint8Array(0) : e.size < cutoff ? chain(e.start, miniFat, (n) => box.subarray(n * mini, (n + 1) * mini)) : read(e.start)).subarray(0, e.size) });
+  }
+  return files;
+}
+
+/** MS-OVBA 2.4.1 の圧縮を戻す */
+function decompress(b) {
+  if (b[0] !== 1) throw new Error('マクロの圧縮形式が読めません');
+  const out = [];
+  for (let p = 1; p + 2 <= b.length;) {
+    const head = b[p] | (b[p + 1] << 8), end = Math.min(b.length, p + (head & 0xfff) + 3), start = out.length;
+    p += 2;
+    if (!(head & 0x8000)) { while (p < end) out.push(b[p++]); continue; }
+    while (p < end) {
+      const flags = b[p++];
+      for (let i = 0; i < 8 && p < end; i++) {
+        if (!(flags >> i & 1)) { out.push(b[p++]); continue; }
+        const token = b[p] | (b[p + 1] << 8); p += 2;
+        let bits = 4; while ((1 << bits) < out.length - start) bits++;
+        const len = (token & (0xffff >> bits)) + 3, back = (token >> (16 - bits)) + 1;
+        if (back > out.length - start) throw new Error('マクロの圧縮が壊れています');
+        for (let k = 0; k < len; k++) out.push(out[out.length - back]);
+      }
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+const PAGES = { 932: 'shift_jis', 10001: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 874: 'windows-874', 65001: 'utf-8' };
+
+/** CFB の中の VBA を { modules: [{ name, code }], refs: [文字列] } で返す。なければ null */
+function readProject(files) {
+  const names = Object.keys(files), dirName = names.find((n) => /(^|\/)VBA\/dir$/i.test(n));
+  if (!dirName) return null;
+  const base = dirName.slice(0, -3), d = decompress(files[dirName]), v = new DataView(d.buffer);
+  let dec = new TextDecoder('windows-1252'), cur = null;
+  const modules = [], refs = [];
+  for (let p = 0; p + 6 <= d.length;) {
+    const id = v.getUint16(p, true), size = id === 9 ? 6 : v.getUint32(p + 2, true), data = d.subarray(p + 6, p + 6 + size);
+    p += 6 + size;
+    if (id === 3) { const n = data[0] | (data[1] << 8); dec = new TextDecoder(PAGES[n] || (n >= 1250 && n <= 1258 ? `windows-${n}` : 'windows-1252')); }
+    else if (id === 0x0d || id === 0x2f || id === 0x30 || id === 0x33) refs.push(dec.decode(data));
+    else if (id === 0x19) modules.push(cur = { name: dec.decode(data) });
+    else if (id === 0x47 && cur) cur.name = new TextDecoder('utf-16le').decode(data);
+    else if (id === 0x1a && cur) cur.stream = dec.decode(data);
+    else if (id === 0x32 && cur) cur.stream = new TextDecoder('utf-16le').decode(data);
+    else if (id === 0x31 && cur) cur.offset = new DataView(data.buffer, data.byteOffset).getUint32(0, true);
+    else if (id === 0x10) break;
+  }
+  for (const m of modules) {
+    const key = names.find((n) => n.toLowerCase() === (base + m.stream).toLowerCase());
+    if (!key) throw new Error(`モジュール ${m.name} が見つかりません`);
+    m.code = dec.decode(decompress(files[key].subarray(m.offset)));
+  }
+  return { modules: modules.map(({ name, code }) => ({ name, code })), refs };
+}
+
+/** Office のファイル1つ。マクロがなければ null。読めないときは理由付きで投げる */
+async function readOffice(buffer) {
+  const u = new Uint8Array(buffer);
+  if (u[0] === 0x50 && u[1] === 0x4b) {
+    const bin = (await readZip(buffer)).find((f) => /(^|\/)vbaProject\.bin$/i.test(f.name));
+    return bin ? readProject(readCfb(bin.bytes)) : null;
+  }
+  if (u.length < 512 || u[0] !== 0xd0 || u[1] !== 0xcf) throw new Error('Office のファイルとして読めませんでした');
+  const files = readCfb(u), names = Object.keys(files);
+  if (names.includes('EncryptedPackage')) throw new Error('開くときのパスワードが付いています。外したコピーで調べてください');
+  if (names.includes('PowerPoint Document')) throw new Error('古い PowerPoint 形式（.ppt）は読めません。.pptm で保存し直してください');
+  return readProject(files);
+}
+// VBA やバッチの文字から、VBScript に頼る書き方を探す。
+const KINDS = {
+  regexp: { label: '正規表現（RegExp）', then: 'Microsoft 365 のバージョン2508以降なら動く。それより古い版では、VBScriptが無効のWindowsで止まる' },
+  vbs: { label: '.vbs の呼び出し', then: 'VBScriptが無効のWindowsでは、呼び出した .vbs が動かない。VBAかPowerShellに移す' },
+  engine: { label: 'VBScriptを直接使う', then: 'VBScriptのエンジンを使う書き方。無効にしたWindowsで試して確かめる' },
+};
+const RULES = [
+  ['regexp', /\b(?:Create|Get)Object\s*\(\s*(?:,\s*)?"VBScript\.RegExp[^"]*"/i],
+  ['regexp', /\bVBScript_RegExp_(?:55|10)\b/i],
+  ['vbs', /\.vbs\b/i],
+  ['vbs', /\b[cw]script(?:\.exe)?\s+\S/i, true],
+  ['engine', /\b(?:MSScriptControl\.)?ScriptControl\b/i],
+  ['engine', /"VBScript"|\bvbscript:/i],
+];
+
+/** VBA の行末コメントを落とす。文字列の中の ' は残す */
+function stripComment(line) {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '"') quoted = !quoted;
+    else if (!quoted && line[i] === "'") return line.slice(0, i);
+    else if (!quoted && /^rem(\s|$)/i.test(line.slice(i)) && /(^|:)\s*$/.test(line.slice(0, i))) return line.slice(0, i);
+  }
+  return line;
+}
+const strings = (line) => (line.match(/"(?:[^"]|"")*"/g) || []).join(' ');
+
+/** VBA のコード。行番号は VBE の画面と同じ（隠れている Attribute の行は数えない） */
+function scanCode(code, where = '') {
+  const hits = [], lines = code.split(/\r\n|\r|\n/).filter((l) => !/^Attribute\s+[\w.]+\s*=/i.test(l));
+  for (let i = 0; i < lines.length; i++) {
+    const no = i + 1;
+    let text = lines[i];
+    while (/(^|\s)_\s*$/.test(text) && i + 1 < lines.length) text = text.replace(/_\s*$/, '') + lines[++i].trim();
+    const body = stripComment(text), found = new Set();
+    for (const [kind, re, inString] of RULES) if (!found.has(kind) && re.test(inString ? strings(body) : body)) { found.add(kind); hits.push({ kind, where, line: no, text: text.trim() }); }
+  }
+  return hits;
+}
+
+/** バッチや PowerShell。行ごとに .vbs などを探す */
+function scanScript(code) {
+  const hits = [];
+  code.split(/\r\n|\r|\n/).forEach((l, i) => {
+    if (/^\s*(@?rem\s|::|#)/i.test(l)) return;
+    const kind = /\.vbs\b/i.test(l) ? 'vbs' : /\bvbscript(:|\.regexp)|\/\/e:vbscript/i.test(l) ? 'engine' : null;
+    if (kind) hits.push({ kind, where: '', line: i + 1, text: l.trim() });
+  });
+  return hits;
+}
+
+/** 参照設定。VBScript の正規表現と Script Control だけを見る */
+function scanRefs(refs) {
+  const hits = [];
+  for (const r of refs) {
+    const kind = /3F4DACA[07]-160D-11D2-A8E9-00104B365C9F|vbscript\.dll/i.test(r) ? 'regexp' : /0E59F1D2-1FBE-11D0-8FF2-00A0D10038BC|msscript\.ocx/i.test(r) ? 'engine' : null;
+    if (kind && !hits.some((h) => h.kind === kind)) hits.push({ kind, where: '参照設定', line: null, text: r.split('#').filter(Boolean).pop().replace(/\0/g, '') });
+  }
+  return hits;
+}
+const scanProject = ({ modules, refs }) => [...scanRefs(refs), ...modules.flatMap((m) => scanCode(m.code, m.name))];
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const OFFICE = /\.(xls[mb]|xlam|xltm|xl[sat]|do[ct]m|do[ct]|pptm|ppam|potm|ppsm|ppt)$/i, CODE = /\.(bas|cls|frm)$/i, SCRIPT = /\.(bat|cmd|ps1)$/i;
+let hits = [], filter = null;
+
+async function check(f) {
+  const file = f.webkitRelativePath || f.name;
+  if (/\.vbs$/i.test(f.name)) return [{ file, kind: 'vbs', where: '', line: null, text: 'VBScriptのファイル' }];
+  const buf = await f.arrayBuffer();
+  let found;
+  if (OFFICE.test(f.name)) { const p = await readOffice(buf); found = p ? scanProject(p) : []; }
+  else found = CODE.test(f.name) ? scanCode(decodeBytes(buf)) : scanScript(decodeBytes(buf));
+  return found.map((h) => ({ file, ...h }));
+}
+async function open(list) {
+  const all = [...list], files = all.filter((f) => !f.name.startsWith('~$') && (OFFICE.test(f.name) || CODE.test(f.name) || SCRIPT.test(f.name) || /\.vbs$/i.test(f.name))), bad = [];
+  hits = []; filter = null;
+  if (!files.length) { $('msg').textContent = '調べられるファイルがありません。.xlsm や .xls などを選んでください。'; $('body').hidden = $('bad').hidden = true; return; }
+  for (const [i, f] of files.entries()) {
+    $('msg').textContent = `${fmt(files.length)}件中 ${fmt(i + 1)}件目を調べています。`;
+    try { hits.push(...await check(f)); } catch (e) { bad.push(`${f.webkitRelativePath || f.name}: ${e instanceof RangeError ? 'ファイルが壊れているようです' : e.message}`); }
+  }
+  const hitFiles = new Set(hits.map((h) => h.file)).size, other = all.length - files.length;
+  $('msg').textContent = `${fmt(files.length - bad.length)}件を調べ、${fmt(hitFiles)}件のファイルで${fmt(hits.length)}か所見つかりました。${bad.length ? `${fmt(bad.length)}件は調べられませんでした。` : ''}${other ? `対象外の${fmt(other)}件は飛ばしました。` : ''}`;
+  $('badlist').replaceChildren(...bad.map((b) => el('li', b)));
+  $('bad').hidden = !bad.length;
+  draw();
+}
+function draw() {
+  $('body').hidden = !hits.length;
+  const kinds = Object.keys(KINDS).filter((k) => hits.some((h) => h.kind === k)).map((k) => [KINDS[k].label, k, hits.filter((h) => h.kind === k).length]);
+  $('filters').replaceChildren(...[['すべて', null, hits.length], ...kinds].map(([label, k, n]) => {
+    const b = el('button', `${label} ${fmt(n)}か所`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(['ファイル', '場所', '見つかった行', '種類', 'どうなるか'], 'th'));
+  const list = hits.filter((h) => !filter || h.kind === filter);
+  $('tbody').replaceChildren(...list.slice(0, 300).map((h) => {
+    const c = el('td'); c.append(el('code', h.text.length > 200 ? h.text.slice(0, 200) + '…' : h.text));
+    return tr([h.file, [h.where, h.line && `${h.line}行目`].filter(Boolean).join(' '), c, KINDS[h.kind].label, KINDS[h.kind].then]);
+  }));
+  $('more').textContent = list.length > 300 ? `画面には300か所まで出しています。残り${fmt(list.length - 300)}か所もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const rows = [['ファイル', '場所', '行', '見つかった行', '種類', 'どうなるか', '確認した'], ...hits.map((h) => [h.file, h.where, h.line ?? '', h.text, KINDS[h.kind].label, KINDS[h.kind].then, ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = 'VBScriptの点検.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+for (const id of ['file', 'folder']) $(id).onchange = async (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) await open(l); };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files); };
+
+const SAMPLE = {
+  '見積書.xlsm': { refs: ['*\\G{3F4DACA7-160D-11D2-A8E9-00104B365C9F}#5.5#0#C:\\Windows\\System32\\vbscript.dll\\3#Microsoft VBScript Regular Expressions 5.5'], modules: [{ name: '入力チェック', code: 'Sub 郵便番号を確認()\n  Dim re As New RegExp\n  re.Pattern = "^\\d{3}-\\d{4}$"\nEnd Sub' }] },
+  '在庫表.xls': { refs: [], modules: [{ name: 'Module1', code: 'Sub 品番を整える()\n  Dim re As Object\n  Set re = CreateObject("VBScript.RegExp")\nEnd Sub' }] },
+  '日報.xlsm': { refs: [], modules: [{ name: 'ThisWorkbook', code: 'Sub 送信()\n  Shell "wscript.exe " & ThisWorkbook.Path & "\\send.vbs"\nEnd Sub' }] },
+};
+hits = Object.entries(SAMPLE).flatMap(([file, p]) => scanProject(p).map((h) => ({ file, ...h })));
+$('bad').hidden = true;
+$('msg').textContent = `見本（架空のファイル）: 3件のファイルで${hits.length}か所見つかりました。`;
+draw();
+}
+</script>
+</body>
+</html>
