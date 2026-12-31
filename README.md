@@ -49,7 +49,7 @@
 - VBScript.RegExp と参照設定、.vbs の呼び出し、Script Control を探す
 - .xlsm・.xlsb・.xls・.docm・.pptm などを読む。マクロは実行しない
 - 直すことはしない。0件でも、止まらないことの保証にはならない
-- Office に付属するマクロ入りファイル8つで読み取りを確認済み。VBScriptを無効にしたWindowsでの動作は試していない
+- Office に付属するマクロ入りファイル7つで読み取りを確認済み。VBScriptを無効にしたWindowsでの動作は試していない
 
 ## 町字CSVを今までの列に戻す（開発者向け）
 
