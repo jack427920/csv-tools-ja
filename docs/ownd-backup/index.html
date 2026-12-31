@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://*.amebaowndme.com https://*.amebaownd.com; form-action 'none'; base-uri 'none'">
+<title>Ameba Ownd の記事と写真を、パソコンに残す</title>
+<meta name="description" content="Ameba Ownd の書き出しファイル（WordPress用）を入れると、記事と写真をまとめて、パソコンで開ける形で保存します。登録もWordPressも要りません。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17191a);--ink:light-dark(#1d2021,#e8e9e8);--sub:light-dark(#5a6062,#a4abad);--line:light-dark(#c9cecf,#43494b);--head:light-dark(#eef0f0,#24282a);--main:light-dark(#1f5fa8,#8dbcf0);--onmain:light-dark(#fff,#10202f);--warn:light-dark(#fff2c2,#4a3d10)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Yu Gothic UI","Hiragino Sans","Noto Sans JP",Meiryo,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px 16px 60px}
+h1{font-size:26px;line-height:1.3;margin:0 0 4px}h2{font-size:18px;margin:0}
+p{margin:0 0 12px}.sub{color:var(--sub);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+textarea{width:100%;height:190px;font:14px/1.5 Consolas,"BIZ UDGothic",monospace;padding:8px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);white-space:pre;overflow:auto;resize:vertical}
+textarea.over{outline:2px solid var(--main)}
+label{font-size:14px}.cols{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+select{display:block;font:inherit;padding:6px;min-height:40px;max-width:100%;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink)}
+button,.file{font:inherit;font-size:15px;min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.file:focus-within,button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--main);outline-offset:1px}
+button.go{background:var(--main);border-color:var(--main);color:var(--onmain);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+#out{border-top:1px solid var(--line);padding-top:16px}
+[aria-pressed=true]{border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main);font-weight:700}
+.wrap{overflow:auto;max-height:70vh;border:1px solid var(--line)}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:var(--head);font-weight:600;position:sticky;top:0;white-space:nowrap}
+td:first-child,td.n,td.d{white-space:nowrap}td.n{color:var(--sub);text-align:right}
+tr.warn td{background:var(--warn)}
+details{margin-top:28px}summary{cursor:pointer}li{margin-bottom:4px}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}textarea{height:140px}table{min-width:680px}}
+
+main{max-width:760px}
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:28px}section h2{margin-bottom:6px}
+.note{border-left:3px solid var(--main);padding-left:10px}
+progress{width:100%;height:14px;accent-color:var(--main)}
+a{color:var(--main)}#lost li{overflow-wrap:anywhere;font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Ameba Ownd の記事と写真を、パソコンに残す</h1>
+<p>Ameba Ownd は2027年3月31日11時に終わります。公式の書き出しファイルに写真は入っていないので、そのまま保管しても写真は残りません。</p>
+<p>このページに書き出しファイルを入れると、写真を取りに行き、記事と一緒に1つのzipにします。新しいホームページを作らなくても、パソコンで読み返せます。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">書き出しファイルを選ぶ<input type="file" id="file" accept=".zip,.xml" multiple></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+<details style="margin-top:12px"><summary>書き出しファイルの出し方</summary>
+<ol>
+<li>パソコンで Ameba Ownd の管理画面に入り、「設定」の「コンテンツのエクスポート」を開く</li>
+<li>移行先に「WordPress」を選び、「エクスポートする」を押す（アメブロ用のファイルは、ここでは読めません）</li>
+<li>終わったら「ダウンロードする」を押し、できたzipをそのままここに入れる</li>
+</ol>
+<p class="sub">操作できるのは、サイトのオーナーとマネージャーです。くわしくは<a href="https://help.amebaownd.com/posts/59351300">公式の手順</a>にあります。</p></details>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="ready" hidden>
+<p id="count"></p><p class="note" id="outside"></p>
+<div class="bar"><button class="go" id="go">写真を集めてzipにする</button><button id="stop" hidden>止める</button></div>
+<div id="work" hidden><progress id="bar" value="0" max="1" aria-label="写真の取り込み"></progress><p class="sub" id="now"></p></div>
+</section>
+<section id="done" hidden>
+<h2 id="result">結果</h2>
+<div class="bar"><button class="go" id="save">zipを保存する</button><button id="retry">取れなかった写真だけ、もう一度</button></div>
+<p>保存したら、zipを右クリックして「すべて展開」を選び、中の index.html を開いてください。展開しないまま開くと、写真が出ません。</p>
+<details id="lostbox"><summary>取れなかった写真</summary><ul id="lost"></ul></details>
+</section>
+<section><h2>サイトを消す前に</h2>
+<ul>
+<li>展開した index.html から何本か記事を開き、写真が出るかを確かめてください。Ameba Ownd のサイトを消すと、取り直せません。</li>
+<li>書き出しファイルそのものも、別に保管してください。あとで WordPress に移すときに使えます。</li>
+<li>WordPress に移して公開を続けるなら、このツールは要りません。公式の手順で、期限までに写真の取り込みまで済ませてください。</li>
+</ul></section>
+<details><summary>残せないもの</summary>
+<ul>
+<li>サイトのデザイン、メニュー、コメント。Instagram や Facebook から取り込んだ写真と、Ameba Ownd が用意した素材写真。どれも公式の書き出しに入っていません。</li>
+<li>YouTube などの動画。リンクだけが残ります。</li>
+<li>Ameba Ownd 以外の場所に置かれた写真。URLを一覧に残します。</li>
+<li>書き出しで除外された記事。Ameba Ownd の書き出し画面の「一覧」で確かめてください。</li>
+</ul></details>
+<details><summary>ファイルの扱い</summary>
+<p style="margin-top:8px">入れたファイルは、このブラウザの中だけで読みます。通信するのは、写真を Ameba Ownd のサーバーへ取りに行くときだけです。サイバーエージェントとは関係のない、個人が作ったツールです。</p></details>
+<p class="sub" style="margin-top:28px">公開されている仕様をもとに作り、本物の書き出しファイルではまだ試していません。読めなかったときは、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所なので、ファイルは付けないでください）。</p>
+</main>
+<script>
+{
+// zip の読み書き。書くときは圧縮しない（写真はもともと圧縮済みのため）
+const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** zip の中のファイルを返す。[{ name, bytes }] */
+async function readZip(buffer) {
+  const v = new DataView(buffer), u = new Uint8Array(buffer);
+  let e = buffer.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('zipとして読めませんでした');
+  const count = v.getUint16(e + 10, true), files = [];
+  let p = v.getUint32(e + 16, true);
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > buffer.byteLength || v.getUint32(p, true) !== 0x02014b50) throw new Error('zipの目次が壊れています');
+    const method = v.getUint16(p + 10, true), crc = v.getUint32(p + 16, true), size = v.getUint32(p + 20, true);
+    const nameLen = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (name.endsWith('/')) continue;
+    const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
+    let bytes = u.slice(start, start + size);
+    if (method === 8) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) throw new Error(`${name} は読めない圧縮形式です`);
+    if (crc32(bytes) !== crc) throw new Error(`${name} が壊れています。もう一度ダウンロードしてください`);
+    files.push({ name, bytes });
+  }
+  return files;
+}
+
+/** 1つずつ足して、最後に Blob にする。4GB を超える zip は作らない */
+class ZipWriter {
+  constructor(date = new Date()) {
+    this.parts = []; this.dir = []; this.at = 0; this.count = 0;
+    this.time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
+    this.day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  }
+  add(name, data) {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    const n = new TextEncoder().encode(name);
+    if (this.at + bytes.length > 0xf0000000 || this.count >= 65000) throw new Error('大きすぎるため、1つのzipに入りません');
+    const common = (v, o) => {
+      v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 4, 0, true);
+      v.setUint16(o + 6, this.time, true); v.setUint16(o + 8, this.day, true);
+      v.setUint32(o + 10, crc, true); v.setUint32(o + 14, bytes.length, true); v.setUint32(o + 18, bytes.length, true);
+      v.setUint16(o + 22, n.length, true);
+    };
+    const crc = crc32(bytes);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); common(h, 4);
+    const d = new DataView(new ArrayBuffer(46)); d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); common(d, 6); d.setUint32(42, this.at, true);
+    // Blob にしておくと、大きいときにブラウザがメモリの外へ逃がせる
+    this.parts.push(new Blob([h.buffer, n, bytes])); this.dir.push(d.buffer, n);
+    this.at += 30 + n.length + bytes.length; this.count++;
+  }
+  finish() {
+    const dir = new Blob(this.dir), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, this.count, true); e.setUint16(10, this.count, true);
+    e.setUint32(12, dir.size, true); e.setUint32(16, this.at, true);
+    return new Blob([...this.parts, dir, e.buffer], { type: 'application/zip' });
+  }
+}
+// Ameba Ownd の「WordPress用」書き出し（WXR）を読み、手元で開けるページにする
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+const decode = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));/gi, (m, h, d, n) => {
+  if (n) return NAMED[n.toLowerCase()];
+  const c = parseInt(h || d, h ? 16 : 10);
+  return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m;
+});
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const textOf = (s) => (s.includes('<![CDATA[') ? s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1') : decode(s)).trim();
+
+/** 1つの XML を { site, items } にする。CDATA の中に </item> と書かれていても切れない */
+function parseWxr(xml) {
+  if (!/<rss[\s>]/.test(xml) || !/<channel[\s>]/.test(xml)) throw new Error('WordPress用の書き出しファイルではないようです');
+  const kept = [];
+  const flat = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (m) => `\u0001${kept.push(m) - 1}\u0002`);
+  const back = (s) => s.replace(/\u0001(\d+)\u0002/g, (_, n) => kept[n]);
+  const get = (s, n) => { const m = s.match(new RegExp(`<${n}(?:\\s[^>]*)?>([\\s\\S]*?)</${n}>`)); return m ? textOf(back(m[1])) : ''; };
+  const head = flat.split(/<item[\s>]/)[0];
+  const items = [...flat.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/g)].map(([, s]) => ({
+    title: get(s, 'title'), link: get(s, 'link'), date: get(s, 'wp:post_date') || get(s, 'pubDate'),
+    type: get(s, 'wp:post_type') || 'post', status: get(s, 'wp:status') || 'publish',
+    file: get(s, 'wp:attachment_url'), body: get(s, 'content:encoded'),
+    categories: [...s.matchAll(/<category[^>]*domain="category"[^>]*>([\s\S]*?)<\/category>/g)].map((m) => textOf(back(m[1]))),
+  }));
+  return { site: { title: get(head, 'title'), link: get(head, 'link') }, items };
+}
+
+/** 縮小の指定（?width=800 など）を外した URL。同じ写真を1回だけ取るための鍵にもなる */
+function imageKey(raw) {
+  let u;
+  try { u = new URL(decode(raw).trim().replace(/^\/\//, 'https://')); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  u.protocol = 'https:'; u.hash = '';
+  if (canFetch(u.href)) u.search = '';
+  return u.href;
+}
+const canFetch = (url) => { try { return /(^|\.)(amebaowndme|amebaownd)\.com$/.test(new URL(url).hostname); } catch { return false; } };
+
+const TAG = /<(?:"[^"]*"|'[^']*'|[^"'>])*>/g;
+const attr = (tag, name) => { const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')); return m ? m[1] ?? m[2] ?? m[3] : ''; };
+const isPic = (u) => /\.(jpe?g|png|gif|webp|bmp|heic|svg)$/i.test(u.split('?')[0]);
+
+/** 本文の中の写真。img と、写真ファイルへのリンク */
+function imagesIn(body) {
+  const out = new Set();
+  for (const [tag] of body.matchAll(TAG)) {
+    if (/^<img[\s/]/i.test(tag)) { const k = imageKey(attr(tag, 'src') || attr(tag, 'data-src')); if (k) out.add(k); }
+    if (/^<a\s/i.test(tag)) { const k = imageKey(attr(tag, 'href')); if (k && isPic(k) && canFetch(k)) out.add(k); }
+  }
+  return [...out];
+}
+
+/** 複数の XML をまとめて、記事・ページ・写真の一覧にする */
+function plan(docs) {
+  const seen = new Set(), pages = [], images = new Map();
+  let others = 0;
+  const use = (key, page) => { if (!images.has(key)) images.set(key, []); if (page && !images.get(key).includes(page)) images.get(key).push(page); };
+  for (const { items } of docs) for (const it of items) {
+    if (it.type === 'attachment') { const k = it.file && imageKey(it.file); if (k) use(k); continue; }
+    if (it.type !== 'post' && it.type !== 'page') { others++; continue; }
+    const id = [it.type, it.link, it.date, it.title, it.body].join('\n');
+    if (seen.has(id)) continue; // 同じファイルを2回入れたとき
+    seen.add(id);
+    pages.push(it);
+  }
+  pages.sort((a, b) => (a.type === b.type ? (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) : a.type === 'page' ? 1 : -1));
+  pages.forEach((p, i) => { p.path = `pages/${String(i + 1).padStart(4, '0')}.html`; p.images = imagesIn(p.body); for (const k of p.images) use(k, p); });
+  return { site: docs[0]?.site ?? { title: '', link: '' }, pages, images, others };
+}
+
+const pathKey = (u, base) => { try { const x = new URL(u, base || undefined); return x.hostname + x.pathname.replace(/\/+$/, ''); } catch { return null; } };
+
+/** 本文を手元用に直す。saved は 写真のURL → zip の中の場所 */
+function localBody(body, saved, links, base) {
+  const clean = body.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript)\b[\s\S]*?<\/\1\s*>/gi, '');
+  return clean.replace(TAG, (tag) => {
+    if (/^<\/?(script|style|link|meta|base|object|embed|form)\b/i.test(tag)) return '';
+    if (/^<\/iframe/i.test(tag)) return '';
+    if (/^<iframe\b/i.test(tag)) { const u = decode(attr(tag, 'src')); return /^(https?:)?\/\//.test(u) ? `<p><a href="${esc(u)}">埋め込み: ${esc(u)}</a></p>` : ''; }
+    if (/^<img[\s/]/i.test(tag)) {
+      const raw = attr(tag, 'src') || attr(tag, 'data-src'), k = imageKey(raw), alt = esc(decode(attr(tag, 'alt')));
+      if (saved.has(k)) return `<img src="../${saved.get(k)}" alt="${alt}">`;
+      return `<span class="lost">保存できなかった写真: <a href="${esc(k || decode(raw))}">${esc(k || decode(raw) || '場所の記載なし')}</a></span>`;
+    }
+    if (/^<a\s/i.test(tag)) {
+      const href = decode(attr(tag, 'href')), k = imageKey(href), to = links.get(pathKey(href, base));
+      if (saved.has(k)) return `<a href="../${saved.get(k)}">`;
+      if (to) return `<a href="../${to}">`;
+      return /^(https?:|mailto:|tel:|#)/i.test(href) ? `<a href="${esc(href)}">` : '<a>';
+    }
+    return tag.replace(/\s(?:on\w+|srcset|sizes|loading)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  });
+}
+
+const CSS = 'body{margin:0;font:16px/1.8 "Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;color:#222;background:#fff}main{max-width:760px;margin:auto;padding:24px 16px 60px}h1{font-size:25px;line-height:1.4}img{max-width:100%;height:auto}a{color:#1f5fa8}.sub{color:#666;font-size:14px}.lost{display:block;border:1px solid #c66;padding:8px;font-size:14px;overflow-wrap:anywhere}li{margin:6px 0}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #ccc;padding:4px 8px}figure{margin:16px 0}';
+const shell = (title, main) => `<!DOCTYPE html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'">\n<title>${esc(title)}</title>\n<style>${CSS}</style>\n</head>\n<body>\n<main>\n${main}\n</main>\n</body>\n</html>\n`;
+const STATUS = { draft: '下書き', future: '予約投稿', private: '非公開', pending: '確認待ち' };
+const label = (p) => [p.date.slice(0, 16), p.type === 'page' ? 'ページ' : '', STATUS[p.status] || '', ...p.categories].filter(Boolean).join(' / ');
+const name = (p) => p.title || '（題名なし）';
+
+function linkMap(p) {
+  const m = new Map();
+  for (const x of p.pages) { const k = x.link && pathKey(x.link, p.site.link); if (k && new URL(x.link, p.site.link || undefined).pathname !== '/') m.set(k, x.path); }
+  return m;
+}
+const pageHtml = (page, p, saved, links) => shell(name(page), `<p class="sub"><a href="../index.html">一覧に戻る</a></p>\n<h1>${esc(name(page))}</h1>\n<p class="sub">${esc(label(page))}</p>\n${localBody(page.body, saved, links, p.site.link)}`);
+function indexHtml(p, madeOn) {
+  const list = (type) => p.pages.filter((x) => x.type === type).map((x) => `<li><a href="${x.path}">${esc(name(x))}</a> <span class="sub">${esc(label(x))}</span></li>`).join('\n');
+  const posts = list('post'), pages = list('page');
+  return shell(p.site.title || '保存したサイト', `<h1>${esc(p.site.title || '保存したサイト')}</h1>\n<p class="sub">${esc(madeOn)}に保存。元のサイト: ${esc(p.site.link || '記載なし')}</p>\n${posts ? `<h2>記事</h2>\n<ul>\n${posts}\n</ul>` : ''}\n${pages ? `<h2>ページ</h2>\n<ul>\n${pages}\n</ul>` : ''}`);
+}
+
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/bmp': 'bmp', 'image/heic': 'heic', 'image/avif': 'avif' };
+const imagePath = (n, type, url) => `images/${String(n).padStart(5, '0')}.${EXT[(type || '').split(';')[0]] || (url.match(/\.(\w{3,4})(?:\?|$)/)?.[1] ?? 'jpg').toLowerCase()}`;
+const cell = (s) => { let t = String(s); if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+const reportCsv = (p, results) => '\ufeff' + [['結果', '写真のURL', '保存した場所', '使っている記事', '理由'], ...[...p.images].map(([url, pages]) => {
+  const r = results.get(url) || {};
+  return [r.path ? '保存済み' : '保存できず', url, r.path || '', pages.map(name).join(' / '), r.error || ''];
+})].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString('ja-JP');
+let p = null, results = new Map(), blobs = new Map(), stop = null, zipUrl = null, run = 0;
+
+async function open(files) {
+  run++; stop?.abort(); p = null; results = new Map(); blobs = new Map();
+  $('ready').hidden = $('done').hidden = $('work').hidden = true; $('msg').textContent = '読み込んでいます。';
+  const mine = run;
+  try {
+    const docs = [];
+    for (const f of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+      const inside = /\.zip$/i.test(f.name) ? await readZip(await f.arrayBuffer()) : [{ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }];
+      const xml = inside.filter((x) => /\.xml$/i.test(x.name) && !/(^|\/)(__MACOSX\/|\._)/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name));
+      if (!xml.length) throw new Error(`${f.name}の中に、WordPress用のファイル（.xml）がありません。書き出しのときに「WordPress」を選んでください`);
+      for (const x of xml) docs.push(parseWxr(new TextDecoder().decode(x.bytes)));
+    }
+    if (mine !== run) return;
+    const made = plan(docs);
+    if (!made.pages.length) throw new Error('記事もページも見つかりませんでした');
+    p = made;
+  } catch (e) { if (mine === run) $('msg').textContent = `${e.message}。`; return; }
+  const urls = [...p.images.keys()], out = urls.filter((u) => !canFetch(u));
+  for (const u of out) results.set(u, { error: 'Ameba Ownd 以外の場所にある写真' });
+  $('msg').textContent = `「${p.site.title || '題名なし'}」を読み込みました。`;
+  $('count').textContent = `記事${fmt(p.pages.filter((x) => x.type === 'post').length)}本、ページ${fmt(p.pages.filter((x) => x.type === 'page').length)}枚、写真${fmt(urls.length - out.length)}枚です。`;
+  $('outside').textContent = out.length ? `ほかに、Ameba Ownd 以外の場所にある写真が${fmt(out.length)}枚あります。これは取りに行けないので、URLだけを残します。` : '';
+  $('outside').hidden = !out.length; $('ready').hidden = false; $('go').hidden = false;
+}
+
+async function take(url, signal) {
+  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]) });
+  if (!r.ok) throw new Error(r.status === 404 ? '写真がサーバーにない（404）' : `サーバーの応答が ${r.status}`);
+  const b = await r.blob();
+  if (!b.size || !/^(image\/|application\/octet-stream|binary\/)/.test(b.type)) throw new Error('写真ではない中身が返ってきた');
+  return b;
+}
+async function collect() {
+  const mine = run, list = [...p.images.keys()].filter((u) => canFetch(u) && !blobs.has(u)), order = [...p.images.keys()];
+  stop = new AbortController(); const { signal } = stop;
+  $('go').hidden = $('done').hidden = true; $('work').hidden = $('stop').hidden = false; $('bar').max = Math.max(list.length, 1); $('bar').value = 0;
+  let next = 0, n = 0;
+  const show = () => { $('bar').value = n; $('now').textContent = `${fmt(n)} / ${fmt(list.length)}枚`; };
+  show();
+  // 相手のサーバーに負担をかけないよう、同時に取るのは3枚まで
+  await Promise.all([0, 1, 2].map(async () => {
+    while (next < list.length && !signal.aborted) {
+      const u = list[next++];
+      try { const b = await take(u, signal); blobs.set(u, b); results.set(u, { path: imagePath(order.indexOf(u) + 1, b.type, u) }); }
+      catch (e) { if (mine === run) results.set(u, { error: signal.aborted ? '途中で止めた' : e.name === 'TimeoutError' ? '時間がかかりすぎた' : e instanceof TypeError ? 'サーバーに写真がないか、通信できなかった' : e.message }); }
+      if (mine === run) { n++; show(); }
+    }
+  }));
+  if (mine !== run) return;
+  for (const u of list) if (!results.has(u)) results.set(u, { error: '途中で止めた' });
+  $('stop').hidden = true; $('now').textContent = 'zipにまとめています。';
+  try { await pack(); } catch (e) { $('now').textContent = `zipを作れませんでした。${e.message}。`; $('go').hidden = false; return; }
+  if (mine !== run) return;
+  $('work').hidden = true; finish();
+}
+async function pack() {
+  const mine = run, now = new Date(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const z = new ZipWriter(now), saved = new Map([...results].filter(([, r]) => r.path).map(([u, r]) => [u, r.path])), links = linkMap(p), top = 'ownd-backup/';
+  z.add(`${top}index.html`, indexHtml(p, day));
+  for (const x of p.pages) z.add(top + x.path, pageHtml(x, p, saved, links));
+  z.add(`${top}photos.csv`, reportCsv(p, results));
+  for (const [u, path] of saved) z.add(top + path, new Uint8Array(await blobs.get(u).arrayBuffer()));
+  if (mine !== run) return;
+  if (zipUrl) URL.revokeObjectURL(zipUrl);
+  const b = z.finish(); zipUrl = URL.createObjectURL(b); $('save').textContent = `zipを保存する（${b.size < 1e6 ? `${fmt(Math.ceil(b.size / 1e3))}KB` : `${fmt(Math.ceil(b.size / 1e6))}MB`}）`;
+}
+function finish() {
+  const lost = [...results].filter(([, r]) => r.error), again = lost.some(([u]) => canFetch(u));
+  $('result').textContent = `写真${fmt(p.images.size)}枚のうち、${fmt(p.images.size - lost.length)}枚を取れました`;
+  $('retry').hidden = !again; $('lostbox').hidden = !lost.length;
+  $('lost').replaceChildren(...lost.slice(0, 200).map(([u, r]) => { const li = document.createElement('li'), a = document.createElement('a'); a.href = a.textContent = u; li.append(`${r.error}: `, a); return li; }));
+  if (lost.length > 200) { const li = document.createElement('li'); li.textContent = `残り${fmt(lost.length - 200)}枚は、zipの中の photos.csv にあります。`; $('lost').append(li); }
+  $('done').hidden = false;
+}
+$('go').onclick = $('retry').onclick = collect;
+$('stop').onclick = () => stop?.abort();
+$('save').onclick = () => { const a = document.createElement('a'); a.href = zipUrl; a.download = 'ownd-backup.zip'; a.click(); };
+$('file').onchange = (e) => { if (e.target.files.length) open([...e.target.files]); e.target.value = ''; };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open([...e.dataTransfer.files]); };
+}
+</script>
+</body>
+</html>

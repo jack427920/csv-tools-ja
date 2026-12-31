@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://*.amebaowndme.com https://*.amebaownd.com; form-action 'none'; base-uri 'none'">
+<title>Ameba Ownd の記事と写真を、パソコンに残す</title>
+<meta name="description" content="Ameba Ownd の書き出しファイル（WordPress用）を入れると、記事と写真をまとめて、パソコンで開ける形で保存します。登録もWordPressも要りません。">
+<style>
+/*STYLE*/
+main{max-width:760px}
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:28px}section h2{margin-bottom:6px}
+.note{border-left:3px solid var(--main);padding-left:10px}
+progress{width:100%;height:14px;accent-color:var(--main)}
+a{color:var(--main)}#lost li{overflow-wrap:anywhere;font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Ameba Ownd の記事と写真を、パソコンに残す</h1>
+<p>Ameba Ownd は2027年3月31日11時に終わります。公式の書き出しファイルに写真は入っていないので、そのまま保管しても写真は残りません。</p>
+<p>このページに書き出しファイルを入れると、写真を取りに行き、記事と一緒に1つのzipにします。新しいホームページを作らなくても、パソコンで読み返せます。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">書き出しファイルを選ぶ<input type="file" id="file" accept=".zip,.xml" multiple></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+<details style="margin-top:12px"><summary>書き出しファイルの出し方</summary>
+<ol>
+<li>パソコンで Ameba Ownd の管理画面に入り、「設定」の「コンテンツのエクスポート」を開く</li>
+<li>移行先に「WordPress」を選び、「エクスポートする」を押す（アメブロ用のファイルは、ここでは読めません）</li>
+<li>終わったら「ダウンロードする」を押し、できたzipをそのままここに入れる</li>
+</ol>
+<p class="sub">操作できるのは、サイトのオーナーとマネージャーです。くわしくは<a href="https://help.amebaownd.com/posts/59351300">公式の手順</a>にあります。</p></details>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="ready" hidden>
+<p id="count"></p><p class="note" id="outside"></p>
+<div class="bar"><button class="go" id="go">写真を集めてzipにする</button><button id="stop" hidden>止める</button></div>
+<div id="work" hidden><progress id="bar" value="0" max="1" aria-label="写真の取り込み"></progress><p class="sub" id="now"></p></div>
+</section>
+<section id="done" hidden>
+<h2 id="result">結果</h2>
+<div class="bar"><button class="go" id="save">zipを保存する</button><button id="retry">取れなかった写真だけ、もう一度</button></div>
+<p>保存したら、zipを右クリックして「すべて展開」を選び、中の index.html を開いてください。展開しないまま開くと、写真が出ません。</p>
+<details id="lostbox"><summary>取れなかった写真</summary><ul id="lost"></ul></details>
+</section>
+<section><h2>サイトを消す前に</h2>
+<ul>
+<li>展開した index.html から何本か記事を開き、写真が出るかを確かめてください。Ameba Ownd のサイトを消すと、取り直せません。</li>
+<li>書き出しファイルそのものも、別に保管してください。あとで WordPress に移すときに使えます。</li>
+<li>WordPress に移して公開を続けるなら、このツールは要りません。公式の手順で、期限までに写真の取り込みまで済ませてください。</li>
+</ul></section>
+<details><summary>残せないもの</summary>
+<ul>
+<li>サイトのデザイン、メニュー、コメント。Instagram や Facebook から取り込んだ写真と、Ameba Ownd が用意した素材写真。どれも公式の書き出しに入っていません。</li>
+<li>YouTube などの動画。リンクだけが残ります。</li>
+<li>Ameba Ownd 以外の場所に置かれた写真。URLを一覧に残します。</li>
+<li>書き出しで除外された記事。Ameba Ownd の書き出し画面の「一覧」で確かめてください。</li>
+</ul></details>
+<details><summary>ファイルの扱い</summary>
+<p style="margin-top:8px">入れたファイルは、このブラウザの中だけで読みます。通信するのは、写真を Ameba Ownd のサーバーへ取りに行くときだけです。サイバーエージェントとは関係のない、個人が作ったツールです。</p></details>
+<p class="sub" style="margin-top:28px">公開されている仕様をもとに作り、本物の書き出しファイルではまだ試していません。読めなかったときは、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所なので、ファイルは付けないでください）。</p>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString('ja-JP');
+let p = null, results = new Map(), blobs = new Map(), stop = null, zipUrl = null, run = 0;
+
+async function open(files) {
+  run++; stop?.abort(); p = null; results = new Map(); blobs = new Map();
+  $('ready').hidden = $('done').hidden = $('work').hidden = true; $('msg').textContent = '読み込んでいます。';
+  const mine = run;
+  try {
+    const docs = [];
+    for (const f of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+      const inside = /\.zip$/i.test(f.name) ? await readZip(await f.arrayBuffer()) : [{ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }];
+      const xml = inside.filter((x) => /\.xml$/i.test(x.name) && !/(^|\/)(__MACOSX\/|\._)/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name));
+      if (!xml.length) throw new Error(`${f.name}の中に、WordPress用のファイル（.xml）がありません。書き出しのときに「WordPress」を選んでください`);
+      for (const x of xml) docs.push(parseWxr(new TextDecoder().decode(x.bytes)));
+    }
+    if (mine !== run) return;
+    const made = plan(docs);
+    if (!made.pages.length) throw new Error('記事もページも見つかりませんでした');
+    p = made;
+  } catch (e) { if (mine === run) $('msg').textContent = `${e.message}。`; return; }
+  const urls = [...p.images.keys()], out = urls.filter((u) => !canFetch(u));
+  for (const u of out) results.set(u, { error: 'Ameba Ownd 以外の場所にある写真' });
+  $('msg').textContent = `「${p.site.title || '題名なし'}」を読み込みました。`;
+  $('count').textContent = `記事${fmt(p.pages.filter((x) => x.type === 'post').length)}本、ページ${fmt(p.pages.filter((x) => x.type === 'page').length)}枚、写真${fmt(urls.length - out.length)}枚です。`;
+  $('outside').textContent = out.length ? `ほかに、Ameba Ownd 以外の場所にある写真が${fmt(out.length)}枚あります。これは取りに行けないので、URLだけを残します。` : '';
+  $('outside').hidden = !out.length; $('ready').hidden = false; $('go').hidden = false;
+}
+
+async function take(url, signal) {
+  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]) });
+  if (!r.ok) throw new Error(r.status === 404 ? '写真がサーバーにない（404）' : `サーバーの応答が ${r.status}`);
+  const b = await r.blob();
+  if (!b.size || !/^(image\/|application\/octet-stream|binary\/)/.test(b.type)) throw new Error('写真ではない中身が返ってきた');
+  return b;
+}
+async function collect() {
+  const mine = run, list = [...p.images.keys()].filter((u) => canFetch(u) && !blobs.has(u)), order = [...p.images.keys()];
+  stop = new AbortController(); const { signal } = stop;
+  $('go').hidden = $('done').hidden = true; $('work').hidden = $('stop').hidden = false; $('bar').max = Math.max(list.length, 1); $('bar').value = 0;
+  let next = 0, n = 0;
+  const show = () => { $('bar').value = n; $('now').textContent = `${fmt(n)} / ${fmt(list.length)}枚`; };
+  show();
+  // 相手のサーバーに負担をかけないよう、同時に取るのは3枚まで
+  await Promise.all([0, 1, 2].map(async () => {
+    while (next < list.length && !signal.aborted) {
+      const u = list[next++];
+      try { const b = await take(u, signal); blobs.set(u, b); results.set(u, { path: imagePath(order.indexOf(u) + 1, b.type, u) }); }
+      catch (e) { if (mine === run) results.set(u, { error: signal.aborted ? '途中で止めた' : e.name === 'TimeoutError' ? '時間がかかりすぎた' : e instanceof TypeError ? 'サーバーに写真がないか、通信できなかった' : e.message }); }
+      if (mine === run) { n++; show(); }
+    }
+  }));
+  if (mine !== run) return;
+  for (const u of list) if (!results.has(u)) results.set(u, { error: '途中で止めた' });
+  $('stop').hidden = true; $('now').textContent = 'zipにまとめています。';
+  try { await pack(); } catch (e) { $('now').textContent = `zipを作れませんでした。${e.message}。`; $('go').hidden = false; return; }
+  if (mine !== run) return;
+  $('work').hidden = true; finish();
+}
+async function pack() {
+  const mine = run, now = new Date(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const z = new ZipWriter(now), saved = new Map([...results].filter(([, r]) => r.path).map(([u, r]) => [u, r.path])), links = linkMap(p), top = 'ownd-backup/';
+  z.add(`${top}index.html`, indexHtml(p, day));
+  for (const x of p.pages) z.add(top + x.path, pageHtml(x, p, saved, links));
+  z.add(`${top}photos.csv`, reportCsv(p, results));
+  for (const [u, path] of saved) z.add(top + path, new Uint8Array(await blobs.get(u).arrayBuffer()));
+  if (mine !== run) return;
+  if (zipUrl) URL.revokeObjectURL(zipUrl);
+  const b = z.finish(); zipUrl = URL.createObjectURL(b); $('save').textContent = `zipを保存する（${b.size < 1e6 ? `${fmt(Math.ceil(b.size / 1e3))}KB` : `${fmt(Math.ceil(b.size / 1e6))}MB`}）`;
+}
+function finish() {
+  const lost = [...results].filter(([, r]) => r.error), again = lost.some(([u]) => canFetch(u));
+  $('result').textContent = `写真${fmt(p.images.size)}枚のうち、${fmt(p.images.size - lost.length)}枚を取れました`;
+  $('retry').hidden = !again; $('lostbox').hidden = !lost.length;
+  $('lost').replaceChildren(...lost.slice(0, 200).map(([u, r]) => { const li = document.createElement('li'), a = document.createElement('a'); a.href = a.textContent = u; li.append(`${r.error}: `, a); return li; }));
+  if (lost.length > 200) { const li = document.createElement('li'); li.textContent = `残り${fmt(lost.length - 200)}枚は、zipの中の photos.csv にあります。`; $('lost').append(li); }
+  $('done').hidden = false;
+}
+$('go').onclick = $('retry').onclick = collect;
+$('stop').onclick = () => stop?.abort();
+$('save').onclick = () => { const a = document.createElement('a'); a.href = zipUrl; a.download = 'ownd-backup.zip'; a.click(); };
+$('file').onchange = (e) => { if (e.target.files.length) open([...e.target.files]); e.target.value = ''; };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open([...e.dataTransfer.files]); };
+}
+</script>
+</body>
+</html>
