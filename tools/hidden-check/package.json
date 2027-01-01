@@ -1,0 +1,1 @@
+{ "name": "hidden-check", "private": true, "type": "module", "scripts": { "test": "node --test test/", "build": "node build.js" } }
