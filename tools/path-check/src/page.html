@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>サーバーの入れ替えで切れるExcelのリンクを探す</title>
+<meta name="description" content="Excelファイルをまとめて入れると、\\サーバー名 や Z:\ で書かれた場所を、リンク・数式・名前・接続・マクロから探して一覧にします。ファイルは外に送らず、書き換えもしません。">
+<style>
+/*STYLE*/
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+code{font-family:Consolas,"BIZ UDGothic",monospace;overflow-wrap:anywhere}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>サーバーの入れ替えで切れるExcelのリンクを探す</h1>
+<p>ファイルサーバーの名前やドライブ文字が変わると、古い場所を指すExcelのリンクやマクロは動かなくなります。ファイルをまとめて入れると、<code>\\サーバー名</code> や <code>Z:\</code> で書かれた場所を一覧にします。</p>
+<p class="sub">ファイルはこのブラウザの中だけで読み、どこにも送りません。書き換えもしません。最初に出ているのは架空の見本です。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">ファイルを選ぶ<input type="file" id="file" multiple accept=".xlsx,.xlsm,.xlsb,.xltx,.xltm,.xlam,.xls,.xla,.xlt"></label><label class="file">フォルダごと選ぶ<input type="file" id="folder" webkitdirectory></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="bad"><h2>調べられなかったファイル、一部だけ調べたファイル</h2><ul id="badlist"></ul></section>
+<section id="body"><h2>見つかった場所</h2>
+<p class="sub">なくなるサーバーやドライブを押すと、それだけに絞れます。</p>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button></div></section>
+<section><h2>直す前に</h2>
+<ul>
+<li>新しいサーバーが古い名前を引き継ぐなら、<code>\\サーバー名</code> は直さずに済むことがあります。Microsoftの移行機能（記憶域移行サービス）にも、移行先が元のコンピューター名を引き継ぐ手順があります。先に、サーバーの担当者に確かめてください。</li>
+<li><code>Z:\</code> のようなドライブは、同じ文字を新しいサーバーに割り当て、中のフォルダの並びも同じなら、そのまま使えます。</li>
+<li>直すときは、コピーで試してから元のファイルを直してください。</li>
+</ul>
+<p>Windows Server 2016 の延長サポートは2027年1月12日に終わります。出典: <a href="https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/ready-for-january-12-2027-prepare-for-your-windows-server-2016-end-of-support/4583435">サポート終了（Microsoft、英語）</a>、<a href="https://learn.microsoft.com/ja-jp/windows-server/storage/storage-migration-service/cutover">記憶域移行サービスの切り替え（Microsoft）</a></p></section>
+<details><summary>探す所と、見つけられないもの</summary>
+<ul>
+<li>探す所は、別のブックへの参照、ハイパーリンク、数式とセルの文字、入力規則、条件付き書式、グラフ、名前の定義、データの接続、Power Query、マクロです。</li>
+<li>別のブックへの参照は、使っているセルの場所も出します。見つからないときは、画面に出ない所に残っていることがあります。</li>
+<li>.xls はマクロだけ、.xlsb はリンク・Power Query・マクロだけを調べます。.xlsx か .xlsm で保存し直したコピーなら、全部調べられます。</li>
+<li>同じフォルダやドライブの中を指す、サーバー名のないリンクは出しません。</li>
+<li>"\\" とサーバー名を別々につないで作る場所は見つけられません。http で始まる場所と、プリンターの設定も見ません。</li>
+<li>開くときのパスワードが付いたファイルは読めません。</li>
+<li>接続文字列の中のパスワードは、**** に置き換えて出します。</li>
+<li>0件でも、切れないことの保証にはなりません。</li>
+</ul></details>
+<p class="sub">見つけられなかった書き方や、読めないファイルがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です。ファイルそのものや、本物のサーバー名は載せないでください）。</p>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const BOOK = /\.(xl[st][xm]|xlsb|xlam|xl[sat])$/i;
+let hits = [], filter = null;
+
+async function open(list) {
+  const all = [...list], files = all.filter((f) => !f.name.startsWith('~$') && BOOK.test(f.name)), notes = [];
+  let failed = 0;
+  hits = []; filter = null;
+  if (!files.length) { $('msg').textContent = '調べられるファイルがありません。.xlsx や .xlsm などを選んでください。'; $('body').hidden = $('bad').hidden = true; return; }
+  for (const [i, f] of files.entries()) {
+    const file = f.webkitRelativePath || f.name;
+    $('msg').textContent = `${fmt(files.length)}件中 ${fmt(i + 1)}件目を調べています。`;
+    try {
+      const r = await scanFile(await f.arrayBuffer());
+      for (const h of r.hits) hits.push({ file, ...h });
+      if (r.partial) notes.push(`${file}: ${r.partial}`);
+    } catch (e) { failed++; notes.push(`${file}: 調べられませんでした。${e instanceof RangeError ? 'ファイルが壊れているようです' : e.message}`); }
+  }
+  const other = all.length - files.length;
+  $('msg').textContent = `${fmt(files.length - failed)}件を調べ、${fmt(new Set(hits.map((h) => h.file)).size)}件のファイルで${fmt(hits.length)}か所見つかりました。${failed ? `${fmt(failed)}件は調べられませんでした。` : ''}${other ? `対象外の${fmt(other)}件は飛ばしました。` : ''}`;
+  $('badlist').replaceChildren(...notes.map((b) => el('li', b)));
+  $('bad').hidden = !notes.length;
+  draw();
+}
+function draw() {
+  $('body').hidden = !hits.length;
+  const count = new Map();
+  for (const h of hits) count.set(h.root, (count.get(h.root) || 0) + 1);
+  // サーバー名を先に、多い順
+  const roots = [...count].sort((a, b) => b[0].startsWith('\\') - a[0].startsWith('\\') || b[1] - a[1]);
+  $('filters').replaceChildren(...[[null, hits.length], ...roots].map(([root, n]) => {
+    const b = el('button', `${root ?? 'すべて'} ${fmt(n)}か所`);
+    b.setAttribute('aria-pressed', filter === root);
+    b.onclick = () => { filter = root; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(['ファイル', '場所', '見つかった中身', '種類', '直す所'], 'th'));
+  const list = hits.filter((h) => !filter || h.root === filter);
+  $('tbody').replaceChildren(...list.slice(0, 300).map((h) => {
+    const c = el('td'); c.append(el('code', h.text.length > 200 ? h.text.slice(0, 200) + '…' : h.text));
+    return tr([h.file, h.where, c, KINDS[h.kind].label, KINDS[h.kind].fix]);
+  }));
+  $('more').textContent = list.length > 300 ? `画面には300か所まで出しています。残り${fmt(list.length - 300)}か所もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const list = hits.filter((h) => !filter || h.root === filter);
+  const rows = [['ファイル', '種類', '場所', 'サーバー・ドライブ', 'パス', '見つかった中身', '直す所', '確認した'], ...list.map((h) => [h.file, KINDS[h.kind].label, h.where, h.root, h.path, h.text, KINDS[h.kind].fix, ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = '古い場所の点検.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+for (const id of ['file', 'folder']) $(id).onchange = async (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) await open(l); };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files); };
+
+const row = (file, kind, where, text) => findPaths(text).map((p) => ({ file, kind, where, text, ...p }));
+hits = [
+  ...row('見積書.xlsx', 'link', 'シート「見積」 C5 ほか40か所、名前「単価」', '\\\\OLDSV\\共有\\単価表.xlsx'),
+  ...row('見積書.xlsx', 'hyper', '見積!F2', '\\\\OLDSV\\共有\\記入例.pdf'),
+  ...row('月次集計.xlsx', 'query', 'クエリ「売上」', 'Source = Folder.Files("Z:\\売上\\2026"),'),
+  ...row('月次集計.xlsx', 'cell', '設定!B2', 'Z:\\売上\\'),
+  ...row('日報.xlsm', 'macro', 'Module1 12行目', 'Workbooks.Open "\\\\OLDSV\\共有\\日報\\一覧.xlsx"'),
+];
+$('bad').hidden = true;
+$('msg').textContent = `見本（架空のファイル）: 3件のファイルで${hits.length}か所見つかりました。`;
+draw();
+}
+</script>
+</body>
+</html>
