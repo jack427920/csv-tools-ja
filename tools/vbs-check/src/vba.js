@@ -81,6 +81,8 @@ export function readProject(files) {
     p += 6 + size;
     if (id === 3) { const n = data[0] | (data[1] << 8); dec = new TextDecoder(PAGES[n] || (n >= 1250 && n <= 1258 ? `windows-${n}` : 'windows-1252')); }
     else if (id === 0x0d || id === 0x2f || id === 0x30 || id === 0x33) refs.push(dec.decode(data));
+    // 0x0e はほかのブックへの参照設定。前の4バイトは長さ
+    else if (id === 0x0e) refs.push(dec.decode(data.subarray(4)));
     else if (id === 0x19) modules.push(cur = { name: dec.decode(data) });
     else if (id === 0x47 && cur) cur.name = new TextDecoder('utf-16le').decode(data);
     else if (id === 0x1a && cur) cur.stream = dec.decode(data);
