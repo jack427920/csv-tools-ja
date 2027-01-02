@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>渡す前のExcelに、隠れたデータが残っていないか調べる</title>
+<meta name="description" content="Excelファイルをまとめて入れると、非表示のシート・行・列、ピボットの元データの控えなど、画面に出ないまま残っているデータを一覧にします。ファイルは外に送らず、書き換えもしません。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17191a);--ink:light-dark(#1d2021,#e8e9e8);--sub:light-dark(#5a6062,#a4abad);--line:light-dark(#c9cecf,#43494b);--head:light-dark(#eef0f0,#24282a);--main:light-dark(#1f5fa8,#8dbcf0);--onmain:light-dark(#fff,#10202f);--warn:light-dark(#fff2c2,#4a3d10)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Yu Gothic UI","Hiragino Sans","Noto Sans JP",Meiryo,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px 16px 60px}
+h1{font-size:26px;line-height:1.3;margin:0 0 4px}h2{font-size:18px;margin:0}
+p{margin:0 0 12px}.sub{color:var(--sub);font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+textarea{width:100%;height:190px;font:14px/1.5 Consolas,"BIZ UDGothic",monospace;padding:8px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);white-space:pre;overflow:auto;resize:vertical}
+textarea.over{outline:2px solid var(--main)}
+label{font-size:14px}.cols{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+select{display:block;font:inherit;padding:6px;min-height:40px;max-width:100%;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink)}
+button,.file{font:inherit;font-size:15px;min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}.file:focus-within,button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--main);outline-offset:1px}
+button.go{background:var(--main);border-color:var(--main);color:var(--onmain);font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+#out{border-top:1px solid var(--line);padding-top:16px}
+[aria-pressed=true]{border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main);font-weight:700}
+.wrap{overflow:auto;max-height:70vh;border:1px solid var(--line)}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th{background:var(--head);font-weight:600;position:sticky;top:0;white-space:nowrap}
+td:first-child,td.n,td.d{white-space:nowrap}td.n{color:var(--sub);text-align:right}
+tr.warn td{background:var(--warn)}
+details{margin-top:28px}summary{cursor:pointer}li{margin-bottom:4px}
+@media(max-width:640px){.two{grid-template-columns:minmax(0,1fr)}textarea{height:140px}table{min-width:680px}}
+
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+td{overflow-wrap:anywhere}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>渡す前のExcelに、隠れたデータが残っていないか調べる</h1>
+<p>ホームページに載せる前、取引先に送る前のExcelをまとめて入れると、非表示のシートや行・列、ピボットの元データの控えなど、画面に出ないまま残っているデータを一覧にします。</p>
+<p class="sub">ファイルはこのブラウザの中だけで読み、どこにも送りません。書き換えもしません。最初に出ているのは架空の見本です。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">ファイルを選ぶ<input type="file" id="file" multiple accept=".xlsx,.xlsm,.xltx,.xltm,.xlsb,.xls"></label><label class="file">フォルダごと選ぶ<input type="file" id="folder" webkitdirectory></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="bad"><h2>調べられなかったファイル</h2><ul id="badlist"></ul></section>
+<section id="body"><h2>残っているデータ</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button><span class="sub">中身の例には個人情報が混ざることがあるため、CSVには入れません。</span></div></section>
+<section><h2>直すときに</h2>
+<ul>
+<li>隠してあるだけのシートや列は、受け取った人が「再表示」で見られます。渡さないデータは、隠すのではなく削除してください。</li>
+<li>計算に使っているシートを消すと、数式がエラーになります。元のファイルは残し、コピーを値だけにしてから消してください。</li>
+<li>見るだけでよい相手には、PDFにして渡す方法もあります。</li>
+<li>直したファイルを、もう一度ここに入れて確かめてください。</li>
+</ul></section>
+<details><summary>探す所と、見つけられないもの</summary>
+<ul>
+<li>探す所は、非表示のシート・行・列（中身があるもの）、ピボットの元データの控え、別のブックから取り込んだ値の控え、データモデル、コメント・メモ、作成者などの名前です。</li>
+<li>読めるのは .xlsx・.xlsm・.xltx・.xltm です。.xls と .xlsb、開くときのパスワードが付いたファイルは読めません。</li>
+<li>白い文字、極端に小さい文字、図形の裏、画像の切り取った部分、グラフの中の値、印刷範囲の外、見えているシートの端にあるデータは見つけられません。</li>
+<li>見つかったものが個人情報かどうかは判定しません。中身は人が見て決めてください。</li>
+<li>0件でも、渡してよいことの保証にはなりません。</li>
+</ul></details>
+<p class="sub">見つけられなかった隠れ方や、読めないファイルがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です。ファイルそのものや、本物の名前は載せないでください）。</p>
+</main>
+<script>
+{
+/** CSV とタブ区切り（Excel からの貼り付け）を読む。1行目にタブがあればタブ区切りとみなす */
+function parseTable(text) {
+  const s = String(text).replace(/^\uFEFF/, '');
+  const sep = s.split(/\r?\n/, 1)[0].includes('\t') ? '\t' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  const endRow = () => { row.push(cell); cell = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+    else if (c === '"' && cell === '') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; endRow(); }
+    else cell += c;
+  }
+  endRow();
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+  return rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+}
+
+/** UTF-8 として読めなければ Shift_JIS（Excel の CSV）として読む */
+function decodeBytes(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('shift_jis').decode(buf); }
+}
+
+/** Excel で開くための CSV。数式として動く文字で始まる値は、先頭に ' を付けて止める */
+function toCsv(rows) {
+  const cell = (v) => {
+    let t = String(v ?? '');
+    if (/^[=@\t\r]/.test(t) || (/^[+-]/.test(t) && !/^[+-][\d\s().-]*$/.test(t))) t = "'" + t;
+    return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  return '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+// zip の読み書き。書くときは圧縮しない（写真はもともと圧縮済みのため）
+const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** zip の中のファイルを返す。[{ name, bytes }]。want を渡すと、その名前だけを読む */
+async function readZip(buffer, want = () => true) {
+  const v = new DataView(buffer), u = new Uint8Array(buffer);
+  let e = buffer.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('zipとして読めませんでした');
+  const count = v.getUint16(e + 10, true), files = [];
+  let p = v.getUint32(e + 16, true);
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > buffer.byteLength || v.getUint32(p, true) !== 0x02014b50) throw new Error('zipの目次が壊れています');
+    const method = v.getUint16(p + 10, true), crc = v.getUint32(p + 16, true), size = v.getUint32(p + 20, true);
+    const nameLen = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (name.endsWith('/') || !want(name)) continue;
+    const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
+    let bytes = u.slice(start, start + size);
+    if (method === 8) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) throw new Error(`${name} は読めない圧縮形式です`);
+    if (crc32(bytes) !== crc) throw new Error(`${name} が壊れています。もう一度ダウンロードしてください`);
+    files.push({ name, bytes });
+  }
+  return files;
+}
+
+/** 1つずつ足して、最後に Blob にする。4GB を超える zip は作らない */
+class ZipWriter {
+  constructor(date = new Date()) {
+    this.parts = []; this.dir = []; this.at = 0; this.count = 0;
+    this.time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
+    this.day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  }
+  add(name, data) {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    const n = new TextEncoder().encode(name);
+    if (this.at + bytes.length > 0xf0000000 || this.count >= 65000) throw new Error('大きすぎるため、1つのzipに入りません');
+    const common = (v, o) => {
+      v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 4, 0, true);
+      v.setUint16(o + 6, this.time, true); v.setUint16(o + 8, this.day, true);
+      v.setUint32(o + 10, crc, true); v.setUint32(o + 14, bytes.length, true); v.setUint32(o + 18, bytes.length, true);
+      v.setUint16(o + 22, n.length, true);
+    };
+    const crc = crc32(bytes);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); common(h, 4);
+    const d = new DataView(new ArrayBuffer(46)); d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); common(d, 6); d.setUint32(42, this.at, true);
+    // Blob にしておくと、大きいときにブラウザがメモリの外へ逃がせる
+    this.parts.push(new Blob([h.buffer, n, bytes])); this.dir.push(d.buffer, n);
+    this.at += 30 + n.length + bytes.length; this.count++;
+  }
+  finish() {
+    const dir = new Blob(this.dir), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, this.count, true); e.setUint16(10, this.count, true);
+    e.setUint32(12, dir.size, true); e.setUint32(16, this.at, true);
+    return new Blob([...this.parts, dir, e.buffer], { type: 'application/zip' });
+  }
+}
+// Excel のファイルに、画面には出ないまま残っているデータを探す。書き換えはしない。
+
+
+const KINDS = {
+  sheet: { label: '非表示のシート', fix: 'シート名を右クリックして「再表示」で中を見る。渡さないなら削除する' },
+  deep: { label: '「再表示」に出ないシート', fix: 'VBAの編集画面（Alt+F11）で、Visible を xlSheetVisible に変えると見える。渡さないなら削除する' },
+  row: { label: '非表示の行', fix: 'シート全体を選び、行番号を右クリックして「再表示」。絞り込みなら、解除して中を見る' },
+  col: { label: '非表示の列', fix: 'シート全体を選び、列番号を右クリックして「再表示」で中を見る' },
+  pivot: { label: 'ピボットの元データの控え', fix: '集計だけを渡すなら、値として貼り付けた新しいブックにする。シートを消しても、控えは残ることがある' },
+  link: { label: '別のブックから取り込んだ値の控え', fix: '「データ」タブの「ブックのリンク」（版により「リンクの編集」）で、リンクを解除する' },
+  model: { label: 'データモデル', fix: '取り込んだ表が丸ごと入っていることがある。値として貼り付けた新しいブックを渡す' },
+  note: { label: 'コメント・メモ', fix: '「校閲」タブで中を見て、渡さないものは削除する' },
+  prop: { label: 'ファイルに残る名前', fix: '「ファイル」の「情報」の「ドキュメント検査」で消せる' },
+};
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unescape = (s) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (m, h, d, n) => (h ? String.fromCodePoint(parseInt(h, 16)) : d ? String.fromCodePoint(+d) : ENTITY[n] ?? m));
+const attrs = (s) => Object.fromEntries([...s.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], unescape(m[2] ?? m[3])]));
+const on = (v) => v === '1' || v === 'true';
+/** 名前空間の付き方によらず、要素を1つずつ返す。[属性, 中身] */
+const each = (xml, tag) => [...xml.matchAll(new RegExp(`<(?:\\w+:)?${tag}(?:\\s((?:[^>"']|"[^"]*"|'[^']*')*?))?(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${tag}>)`, 'g'))].map((m) => [attrs(m[1] || ''), m[2] || '']);
+const plain = (xml) => each(xml.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, ''), 't').map((t) => unescape(t[1])).join('');
+const resolve = (base, target) => {
+  if (target.startsWith('/')) return target.slice(1);
+  const at = base.split('/').slice(0, -1);
+  for (const x of target.split('/')) if (x === '..') at.pop(); else if (x !== '.') at.push(x);
+  return at.join('/');
+};
+const colNo = (ref) => [.../^[A-Z]+/.exec(ref)[0]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+const colName = (n) => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+/** 番号の並びを「2〜5、8」の形にする。長いときは途中まで */
+function ranges(list, name = String) {
+  const out = [];
+  for (const n of [...new Set(list)].sort((a, b) => a - b)) { const last = out.at(-1); if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); }
+  return out.slice(0, 8).map(([a, b]) => (a === b ? name(a) : `${name(a)}〜${name(b)}`)).join('、') + (out.length > 8 ? ` ほか${out.length - 8}か所` : '');
+}
+/** 中身の例。文字を先に、重なりを除いて4つまで */
+const sample = (values) => {
+  const list = [...new Set(values.map((v) => v.text.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  const words = list.filter((v) => !/^[-\d.,E+]+$/.test(v));
+  return (words.length ? words : list).slice(0, 4).map((v) => (v.length > 24 ? v.slice(0, 24) + '…' : v)).join(' / ');
+};
+
+/** ファイル1つ。hits の text は中身の例で、画面だけに出す */
+async function scanHidden(buffer) {
+  const head = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+  if (head[0] === 0xd0 && head[1] === 0xcf) throw new Error('古い形式（.xls など）か、開くときのパスワードが付いたファイルです。パスワードのない .xlsx で保存し直したコピーなら調べられます');
+  const names = [];
+  const list = await readZip(buffer, (n) => { names.push(n.replace(/^\//, '')); return /\.(xml|rels)$/i.test(n) && !/^\/?xl\/(theme|styles|calcChain|media|drawings|charts)/i.test(n); });
+  const files = new Map(list.map((f) => [f.name.replace(/^\//, ''), f.bytes]));
+  if (names.some((n) => /^xl\/workbook\.bin$/i.test(n))) throw new Error('.xlsb は読めません。.xlsx か .xlsm で保存し直したコピーなら調べられます');
+  if (!files.has('xl/workbook.xml')) throw new Error('Excelのファイルとして読めませんでした');
+  const text = (n) => (files.has(n) ? new TextDecoder().decode(files.get(n)) : '');
+  const relsOf = (n) => each(text(n.replace(/([^/]+)$/, '_rels/$1.rels')), 'Relationship').map(([a]) => ({ ...a, part: a.TargetMode === 'External' ? '' : resolve(n, a.Target || '') }));
+  const hits = [], add = (kind, where, count, values = []) => hits.push({ kind, where, count, text: sample(values) });
+
+  const shared = each(text('xl/sharedStrings.xml'), 'si').map((s) => plain(s[1]));
+  const bookRels = new Map(relsOf('xl/workbook.xml').map((r) => [r.Id, r]));
+  const noted = new Map();
+  for (const [a] of each(text('xl/workbook.xml'), 'sheet')) {
+    const part = bookRels.get(a['r:id'] ?? Object.entries(a).find(([k]) => /:id$/.test(k))?.[1])?.part ?? '', xml = text(part), where = `シート「${a.name}」`;
+    const hiddenCols = each(xml, 'col').map((c) => c[0]).filter((c) => on(c.hidden)).map((c) => [+c.min, +c.max]);
+    const cells = [], rows = [], cols = [];
+    let at = 0;
+    for (const [r, inner] of each(xml, 'row')) {
+      at = +r.r || at + 1;
+      let col = 0;
+      for (const [c, body] of each(inner, 'c')) {
+        col = c.r ? colNo(c.r) : col + 1;
+        const v = each(body, 'v')[0]?.[1];
+        const value = c.t === 's' ? shared[+v] ?? '' : c.t === 'inlineStr' ? plain(body) : unescape(v ?? '');
+        if (!value.trim()) continue;
+        const cell = { row: at, col, text: value };
+        cells.push(cell);
+        if (on(r.hidden)) rows.push(cell);
+        else if (hiddenCols.some(([min, max]) => col >= min && col <= max)) cols.push(cell);
+      }
+    }
+    if (a.state === 'hidden' || a.state === 'veryHidden') add(a.state === 'hidden' ? 'sheet' : 'deep', where, cells.length ? `${cells.length}セル` : 'セルの中身なし', cells);
+    else {
+      if (rows.length) add('row', `${where} ${ranges(rows.map((c) => c.row))}行目`, `${rows.length}セル`, rows);
+      if (cols.length) add('col', `${where} ${ranges(cols.map((c) => c.col), colName)}列`, `${cols.length}セル`, cols);
+    }
+    for (const r of relsOf(part)) if (/\/(comments|threadedComment)$/.test(r.Type || '')) noted.set(r.part, where);
+  }
+
+  for (const r of bookRels.values()) {
+    if (!/\/pivotCacheDefinition$/.test(r.Type || '')) continue;
+    const xml = text(r.part), [def] = each(xml, 'pivotCacheDefinition')[0] || [{}], src = each(xml, 'worksheetSource')[0]?.[0] || {};
+    const fields = each(xml, 'cacheField'), record = relsOf(r.part).find((x) => /\/pivotCacheRecords$/.test(x.Type || ''));
+    const rows = record ? text(record.part) : '', count = each(rows, 'r').length;
+    // 集計に使っていない項目の文字は、行の控えの側に直接入っている
+    const direct = [...rows.matchAll(/<(?:\w+:)?s\s[^>]*?\bv="([^"]*)"/g)].slice(0, 1).map((m) => ({ text: unescape(m[1]) }));
+    const items = fields.flatMap(([, body]) => each(body, 's').map(([x]) => ({ text: x.v || '' })));
+    if (!count && !items.length) continue;
+    const from = src.sheet || src.name || '';
+    add('pivot', from ? `元は「${from}」${src.ref ? ` ${src.ref}` : ''}` : '元の場所は不明', `${count || +def.recordCount || 0}行・${fields.length}項目${count ? '' : '（行の控えはなく、項目の値だけ）'}`, [...fields.map(([f]) => ({ text: f.name || '' })).slice(0, 2), ...direct, ...items]);
+  }
+  for (const r of bookRels.values()) {
+    if (!/\/externalLink$/.test(r.Type || '')) continue;
+    const xml = text(r.part), values = each(xml, 'cell').map(([, body]) => ({ text: unescape(each(body, 'v')[0]?.[1] || '') })).filter((v) => v.text);
+    if (!values.length) continue;
+    const file = relsOf(r.part).find((x) => x.TargetMode === 'External')?.Target || '';
+    let name = file.split(/[\\/]/).pop();
+    try { name = decodeURIComponent(name); } catch { /* % を含むただの文字 */ }
+    add('link', `元は「${name}」`, `${values.length}セル`, values);
+  }
+  if (names.some((n) => /^xl\/model\//i.test(n))) add('model', 'ブック全体', '中身は読めません');
+  for (const [part, where] of noted) {
+    const threaded = /threaded/i.test(part), xml = text(part);
+    const notes = each(xml, threaded ? 'threadedComment' : 'comment').map(([, body]) => ({ text: threaded ? unescape(each(body, 'text')[0]?.[1] || '') : plain(body) }));
+    // 会話形式のコメントは、古い版のための写しがメモの側にも入る
+    const real = threaded ? notes : notes.filter((n) => !/^\[(Threaded comment|スレッド化されたコメント)\]/.test(n.text));
+    if (real.length) add('note', where, `${real.length}件`, real);
+  }
+  const core = text('docProps/core.xml'), app = text('docProps/app.xml');
+  const props = [['作成者', core, 'creator'], ['最後に保存した人', core, 'lastModifiedBy'], ['会社', app, 'Company'], ['管理者', app, 'Manager']]
+    .map(([label, xml, tag]) => [label, unescape(each(xml, tag)[0]?.[1] || '').trim()]).filter((p) => p[1]);
+  if (props.length) add('prop', props.map((p) => p[0]).join('、'), `${props.length}か所`, props.map((p) => ({ text: p[1] })));
+  return hits;
+}
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => el(tag, c))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const BOOK = /\.(xl[st][xm]|xlsb|xls)$/i;
+const ORDER = Object.keys(KINDS);
+let hits = [], filter = null;
+
+async function open(list) {
+  const all = [...list], files = all.filter((f) => !f.name.startsWith('~$') && BOOK.test(f.name)), notes = [];
+  hits = []; filter = null;
+  if (!files.length) { $('msg').textContent = '調べられるファイルがありません。.xlsx や .xlsm を選んでください。'; $('body').hidden = $('bad').hidden = true; return; }
+  for (const [i, f] of files.entries()) {
+    const file = f.webkitRelativePath || f.name;
+    $('msg').textContent = `${fmt(files.length)}件中 ${fmt(i + 1)}件目を調べています。`;
+    try { for (const h of await scanHidden(await f.arrayBuffer())) hits.push({ file, ...h }); }
+    catch (e) { notes.push(`${file}: ${e instanceof RangeError ? 'ファイルが壊れているようです' : e.message}`); }
+  }
+  const other = all.length - files.length, read = files.length - notes.length;
+  $('msg').textContent = `${read ? `${fmt(read)}件を調べ、${hits.length ? `${fmt(new Set(hits.map((h) => h.file)).size)}件のファイルで${fmt(hits.length)}か所見つかりました。` : '探す所の中では見つかりませんでした。'}` : ''}${notes.length ? `${fmt(notes.length)}件は調べられませんでした。` : ''}${other ? `対象外の${fmt(other)}件は飛ばしました。` : ''}`;
+  $('badlist').replaceChildren(...notes.map((b) => el('li', b)));
+  $('bad').hidden = !notes.length;
+  draw();
+}
+const shown = () => hits.filter((h) => !filter || h.kind === filter);
+function draw() {
+  $('body').hidden = !hits.length;
+  const kinds = ORDER.filter((k) => hits.some((h) => h.kind === k));
+  $('filters').replaceChildren(...[null, ...kinds].map((k) => {
+    const b = el('button', `${k ? KINDS[k].label : 'すべて'} ${fmt(hits.filter((h) => !k || h.kind === k).length)}`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(['ファイル', '残っているもの', '場所', '量', '中身の例', '直し方'], 'th'));
+  const list = shown();
+  $('tbody').replaceChildren(...list.slice(0, 300).map((h) => tr([h.file, KINDS[h.kind].label, h.where, h.count, h.text, KINDS[h.kind].fix])));
+  $('more').textContent = list.length > 300 ? `画面には300か所まで出しています。残り${fmt(list.length - 300)}か所もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const rows = [['ファイル', '残っているもの', '場所', '量', '直し方', '確認した'], ...shown().map((h) => [h.file, KINDS[h.kind].label, h.where, h.count, KINDS[h.kind].fix, ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = '渡す前の点検.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+for (const id of ['file', 'folder']) $(id).onchange = async (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) await open(l); };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files); };
+
+const row = (file, kind, where, count, text) => ({ file, kind, where, count, text });
+hits = [
+  row('役員名簿_掲載用.xlsx', 'sheet', 'シート「前回の名簿」', '376セル', '見本 太郎 / 見本 花子 / 000-0000-0000'),
+  row('申込書.xlsx', 'col', 'シート「申込書」 H〜J列', '24セル', '担当者 / 値引きの上限'),
+  row('売上の集計.xlsx', 'pivot', '元は「顧客一覧」 A1:F513', '512行・6項目', '氏名 / 電話番号 / 見本 一郎 / 見本 二郎'),
+  row('売上の集計.xlsx', 'prop', '作成者、会社', '2か所', '見本 太郎 / 見本商事'),
+];
+$('bad').hidden = true;
+$('msg').textContent = `見本（架空のファイル）: 3件のファイルで${hits.length}か所見つかりました。`;
+draw();
+}
+</script>
+</body>
+</html>
