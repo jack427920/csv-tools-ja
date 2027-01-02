@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>渡す前のExcelに、隠れたデータが残っていないか調べる</title>
+<meta name="description" content="Excelファイルをまとめて入れると、非表示のシート・行・列、ピボットの元データの控えなど、画面に出ないまま残っているデータを一覧にします。ファイルは外に送らず、書き換えもしません。">
+<style>
+/*STYLE*/
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+td{overflow-wrap:anywhere}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>渡す前のExcelに、隠れたデータが残っていないか調べる</h1>
+<p>ホームページに載せる前、取引先に送る前のExcelをまとめて入れると、非表示のシートや行・列、ピボットの元データの控えなど、画面に出ないまま残っているデータを一覧にします。</p>
+<p class="sub">ファイルはこのブラウザの中だけで読み、どこにも送りません。書き換えもしません。最初に出ているのは架空の見本です。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">ファイルを選ぶ<input type="file" id="file" multiple accept=".xlsx,.xlsm,.xltx,.xltm,.xlsb,.xls"></label><label class="file">フォルダごと選ぶ<input type="file" id="folder" webkitdirectory></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="bad"><h2>調べられなかったファイル</h2><ul id="badlist"></ul></section>
+<section id="body"><h2>残っているデータ</h2>
+<div class="bar" id="filters"></div>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button><span class="sub">中身の例には個人情報が混ざることがあるため、CSVには入れません。</span></div></section>
+<section><h2>直すときに</h2>
+<ul>
+<li>隠してあるだけのシートや列は、受け取った人が「再表示」で見られます。渡さないデータは、隠すのではなく削除してください。</li>
+<li>計算に使っているシートを消すと、数式がエラーになります。元のファイルは残し、コピーを値だけにしてから消してください。</li>
+<li>見るだけでよい相手には、PDFにして渡す方法もあります。</li>
+<li>直したファイルを、もう一度ここに入れて確かめてください。</li>
+</ul></section>
+<details><summary>探す所と、見つけられないもの</summary>
+<ul>
+<li>探す所は、非表示のシート・行・列（中身があるもの）、ピボットの元データの控え、別のブックから取り込んだ値の控え、データモデル、コメント・メモ、作成者などの名前です。</li>
+<li>読めるのは .xlsx・.xlsm・.xltx・.xltm です。.xls と .xlsb、開くときのパスワードが付いたファイルは読めません。</li>
+<li>白い文字、極端に小さい文字、図形の裏、画像の切り取った部分、グラフの中の値、印刷範囲の外、見えているシートの端にあるデータは見つけられません。</li>
+<li>見つかったものが個人情報かどうかは判定しません。中身は人が見て決めてください。</li>
+<li>0件でも、渡してよいことの保証にはなりません。</li>
+</ul></details>
+<p class="sub">見つけられなかった隠れ方や、読めないファイルがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です。ファイルそのものや、本物の名前は載せないでください）。</p>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => el(tag, c))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const BOOK = /\.(xl[st][xm]|xlsb|xls)$/i;
+const ORDER = Object.keys(KINDS);
+let hits = [], filter = null;
+
+async function open(list) {
+  const all = [...list], files = all.filter((f) => !f.name.startsWith('~$') && BOOK.test(f.name)), notes = [];
+  hits = []; filter = null;
+  if (!files.length) { $('msg').textContent = '調べられるファイルがありません。.xlsx や .xlsm を選んでください。'; $('body').hidden = $('bad').hidden = true; return; }
+  for (const [i, f] of files.entries()) {
+    const file = f.webkitRelativePath || f.name;
+    $('msg').textContent = `${fmt(files.length)}件中 ${fmt(i + 1)}件目を調べています。`;
+    try { for (const h of await scanHidden(await f.arrayBuffer())) hits.push({ file, ...h }); }
+    catch (e) { notes.push(`${file}: ${e instanceof RangeError ? 'ファイルが壊れているようです' : e.message}`); }
+  }
+  const other = all.length - files.length, read = files.length - notes.length;
+  $('msg').textContent = `${read ? `${fmt(read)}件を調べ、${hits.length ? `${fmt(new Set(hits.map((h) => h.file)).size)}件のファイルで${fmt(hits.length)}か所見つかりました。` : '探す所の中では見つかりませんでした。'}` : ''}${notes.length ? `${fmt(notes.length)}件は調べられませんでした。` : ''}${other ? `対象外の${fmt(other)}件は飛ばしました。` : ''}`;
+  $('badlist').replaceChildren(...notes.map((b) => el('li', b)));
+  $('bad').hidden = !notes.length;
+  draw();
+}
+const shown = () => hits.filter((h) => !filter || h.kind === filter);
+function draw() {
+  $('body').hidden = !hits.length;
+  const kinds = ORDER.filter((k) => hits.some((h) => h.kind === k));
+  $('filters').replaceChildren(...[null, ...kinds].map((k) => {
+    const b = el('button', `${k ? KINDS[k].label : 'すべて'} ${fmt(hits.filter((h) => !k || h.kind === k).length)}`);
+    b.setAttribute('aria-pressed', filter === k);
+    b.onclick = () => { filter = k; draw(); };
+    return b;
+  }));
+  $('thead').replaceChildren(tr(['ファイル', '残っているもの', '場所', '量', '中身の例', '直し方'], 'th'));
+  const list = shown();
+  $('tbody').replaceChildren(...list.slice(0, 300).map((h) => tr([h.file, KINDS[h.kind].label, h.where, h.count, h.text, KINDS[h.kind].fix])));
+  $('more').textContent = list.length > 300 ? `画面には300か所まで出しています。残り${fmt(list.length - 300)}か所もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const rows = [['ファイル', '残っているもの', '場所', '量', '直し方', '確認した'], ...shown().map((h) => [h.file, KINDS[h.kind].label, h.where, h.count, KINDS[h.kind].fix, ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = '渡す前の点検.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+for (const id of ['file', 'folder']) $(id).onchange = async (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) await open(l); };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files); };
+
+const row = (file, kind, where, count, text) => ({ file, kind, where, count, text });
+hits = [
+  row('役員名簿_掲載用.xlsx', 'sheet', 'シート「前回の名簿」', '376セル', '見本 太郎 / 見本 花子 / 000-0000-0000'),
+  row('申込書.xlsx', 'col', 'シート「申込書」 H〜J列', '24セル', '担当者 / 値引きの上限'),
+  row('売上の集計.xlsx', 'pivot', '元は「顧客一覧」 A1:F513', '512行・6項目', '氏名 / 電話番号 / 見本 一郎 / 見本 二郎'),
+  row('売上の集計.xlsx', 'prop', '作成者、会社', '2か所', '見本 太郎 / 見本商事'),
+];
+$('bad').hidden = true;
+$('msg').textContent = `見本（架空のファイル）: 3件のファイルで${hits.length}か所見つかりました。`;
+draw();
+}
+</script>
+</body>
+</html>
