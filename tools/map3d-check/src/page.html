@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>3Dマップを使っているExcelファイルを探す</title>
+<meta name="description" content="Excelファイルをまとめて入れると、2027年3月中旬から廃止される「3Dマップ」を使っているファイルを、ツアー名と縮小画像付きで一覧にします。ファイルは外に送りません。">
+<style>
+/*STYLE*/
+#drop{border:1px dashed var(--line);border-radius:3px;padding:14px;margin-top:16px}#drop.over{outline:2px solid var(--main)}
+section{margin-top:26px}section h2{margin-bottom:6px}
+td img{display:block;width:160px;max-width:none;height:auto;border:1px solid var(--line)}
+td{overflow-wrap:anywhere}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>3Dマップを使っているExcelファイルを探す</h1>
+<p>Excelの「3Dマップ」は、2027年3月中旬から順に廃止されます。廃止の後は、作ったツアー（地図の動き）を開くことも、動画に書き出すこともできません。ファイルをまとめて入れると、ツアーが入っているものを一覧にします。</p>
+<p class="sub">ファイルはこのブラウザの中だけで読み、どこにも送りません。最初に出ているのは架空の見本です。</p>
+<div id="drop">
+<div class="bar" style="margin:0"><label class="file">ファイルを選ぶ<input type="file" id="file" multiple accept=".xlsx,.xlsm,.xlsb,.xltx,.xltm"></label><label class="file">フォルダごと選ぶ<input type="file" id="folder" webkitdirectory></label><span class="sub">ここにファイルを落としても読み込めます。</span></div>
+</div>
+<p id="msg" role="status" style="margin-top:14px"></p>
+<section id="bad"><h2>調べられなかったファイル</h2><ul id="badlist"></ul></section>
+<section id="body"><h2>見つかったツアー</h2>
+<div class="wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+<p class="sub" id="more"></p>
+<div class="bar"><button class="go" id="save">一覧をCSVで保存</button></div></section>
+<section><h2>見つかったら</h2>
+<ul>
+<li>残したいツアーは、廃止の前にExcelで開き、「ホーム」の「ビデオの作成」でMP4の動画にします。1場面だけなら「画面のキャプチャ」で画像にできます。</li>
+<li>2026年12月8日の更新を入れたExcelでは、3Dマップは最初から無効です。書き出すには一時的に有効に戻す必要があり、その間は更新で入った保護が外れます。開くのは信頼できるファイルだけにし、済んだら無効に戻します。会社のパソコンでは、先に管理者に確かめてください。手順は下のMicrosoftの記事にあります。</li>
+<li>表のデータは消えません。都道府県などの比較なら、Excelの「マップ グラフ」で作り直せる場合があります。緯度・経度や住所、動きには対応していません。</li>
+</ul>
+<p>出典: <a href="https://support.microsoft.com/ja-jp/excel/3d-maps-is-being-retired-from-excel-for-windows">3D Maps の廃止（Microsoft）</a>、<a href="https://support.microsoft.com/ja-jp/excel/3d-maps-is-disabled-by-default-in-excel-for-windows">既定で無効になったことと、戻し方（Microsoft）</a>。2027年1月1日に確認しました。時期は更新チャネルによって変わることがあります。</p></section>
+<details><summary>探し方と、分からないこと</summary>
+<ul>
+<li>ブックの中に保存されている、3Dマップのツアーの名前・説明・縮小画像を読みます。動画や地図そのものは取り出せません。</li>
+<li>読めるのは .xlsx・.xlsm・.xlsb・.xltx・.xltm です。暗号化されたファイルは読めません。</li>
+<li>挿入タブの「マップ」で作る、平らな地図のグラフは対象外です。こちらは廃止の案内に含まれていません。</li>
+<li>「最後に保存した人」は、そのファイルを最後に保存したExcelの名前です。ツアーを作った人とは限りません。</li>
+<li>見本のツアーを入れて、Excelで保存したファイルで確かめました。3Dマップの画面で作ったファイルでは、まだ試していません。</li>
+</ul></details>
+<p class="sub">ツアーがあるのに出てこないファイルがあれば、<a href="https://x.com/jtaho_dev">X</a>か<a href="https://github.com/jack427920/csv-tools-ja/issues">GitHub</a>で教えてください（どちらも公開の場所です。ファイルそのものは載せないでください）。</p>
+</main>
+<script>
+{
+/*CORE*/
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const tr = (cells, tag = 'td') => { const r = el('tr'); r.append(...cells.map((c) => (c instanceof Node ? c : el(tag, c)))); return r; };
+const fmt = (n) => n.toLocaleString('ja-JP');
+const day = (s) => { const d = new Date(s); return s && !isNaN(d) ? d.toLocaleDateString('ja-JP') : ''; };
+const BOOK = /\.(xls[xmb]|xlt[xm])$/i;
+let hits = [];
+
+async function open(list) {
+  const all = [...list], files = all.filter((f) => !f.name.startsWith('~$') && BOOK.test(f.name)), bad = [];
+  hits = [];
+  if (!files.length) { $('msg').textContent = '調べられるファイルがありません。.xlsx や .xlsm などを選んでください。'; $('body').hidden = $('bad').hidden = true; return; }
+  for (const [i, f] of files.entries()) {
+    const file = f.webkitRelativePath || f.name;
+    $('msg').textContent = `${fmt(files.length)}件中 ${fmt(i + 1)}件目を調べています。`;
+    try { const b = await readBook(await f.arrayBuffer()); hits.push(...b.tours.map((t) => ({ file, by: b.by, at: day(b.at), ...t }))); } catch (e) { bad.push(`${file}: ${e instanceof RangeError ? 'ファイルが壊れているようです' : e.message}`); }
+  }
+  const n = new Set(hits.map((h) => h.file)).size, other = all.length - files.length;
+  $('msg').textContent = `${fmt(files.length - bad.length)}件を調べ、${n ? `${fmt(n)}件のファイルで${fmt(hits.length)}個のツアーが見つかりました。` : '3Dマップのツアーは見つかりませんでした。'}${bad.length ? `${fmt(bad.length)}件は調べられませんでした。` : ''}${other ? `対象外の${fmt(other)}件は飛ばしました。` : ''}`;
+  $('badlist').replaceChildren(...bad.map((b) => el('li', b)));
+  $('bad').hidden = !bad.length;
+  draw();
+}
+function draw() {
+  $('body').hidden = !hits.length;
+  $('thead').replaceChildren(tr(['ファイル', 'ツアー', '縮小画像', '最後に保存した人', '最後に保存した日'], 'th'));
+  $('tbody').replaceChildren(...hits.slice(0, 200).map((h) => {
+    const name = el('td', h.name || '（名前なし）'), pic = el('td', h.image ? undefined : 'なし');
+    if (h.description) name.append(el('div', h.description, 'sub'));
+    if (h.image) { const i = el('img'); i.src = h.image; i.alt = `${h.name}の縮小画像`; pic.append(i); }
+    return tr([h.file, name, pic, h.by, h.at]);
+  }));
+  $('more').textContent = hits.length > 200 ? `画面には200個まで出しています。残り${fmt(hits.length - 200)}個もCSVには入ります。` : '';
+}
+$('save').onclick = () => {
+  const rows = [['ファイル', 'ツアー', '説明', '最後に保存した人', '最後に保存した日', '残す・残さない', '動画にした日'], ...hits.map((h) => [h.file, h.name, h.description, h.by, h.at, '', ''])];
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+  const a = el('a'); a.href = url; a.download = '3Dマップの一覧.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+for (const id of ['file', 'folder']) $(id).onchange = async (e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) await open(l); };
+$('drop').ondragover = (e) => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = (e) => { $('drop').classList.remove('over'); if (!e.dataTransfer.files.length) return; e.preventDefault(); open(e.dataTransfer.files); };
+
+const drawing = (bars) => {
+  const c = el('canvas'), g = c.getContext('2d'); c.width = 320; c.height = 180;
+  g.fillStyle = '#dfe9ee'; g.fillRect(0, 0, 320, 180); g.fillStyle = '#b9ccb4'; g.beginPath(); g.ellipse(160, 120, 130, 42, 0, 0, 7); g.fill();
+  g.fillStyle = '#c4622d'; for (const [x, h] of bars) g.fillRect(x, 125 - h, 18, h);
+  return c.toDataURL('image/png');
+};
+hits = [
+  { file: '営業/店舗別の売上.xlsx', name: '2025年度の店舗別', description: '月ごとの動き', image: drawing([[80, 40], [130, 85], [185, 60], [230, 25]]), by: '見本 花子', at: '2025/4/18' },
+  { file: '営業/店舗別の売上.xlsx', name: 'ツアー 2', description: '', image: drawing([[110, 30], [165, 50], [215, 70]]), by: '見本 花子', at: '2025/4/18' },
+  { file: '配送/訪問先の地図.xlsm', name: '訪問先', description: '', image: '', by: '見本 太郎', at: '2023/9/5' },
+];
+$('bad').hidden = true;
+$('msg').textContent = '見本（架空のファイル）: 2件のファイルで3個のツアーが見つかりました。';
+draw();
+}
+</script>
+</body>
+</html>
