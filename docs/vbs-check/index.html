@@ -119,8 +119,8 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** zip の中のファイルを返す。[{ name, bytes }] */
-async function readZip(buffer) {
+/** zip の中のファイルを返す。[{ name, bytes }]。want を渡すと、その名前だけを読む */
+async function readZip(buffer, want = () => true) {
   const v = new DataView(buffer), u = new Uint8Array(buffer);
   let e = buffer.byteLength - 22;
   while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
@@ -133,7 +133,7 @@ async function readZip(buffer) {
     const nameLen = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
     const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nameLen));
     p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
-    if (name.endsWith('/')) continue;
+    if (name.endsWith('/') || !want(name)) continue;
     const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
     let bytes = u.slice(start, start + size);
     if (method === 8) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
@@ -258,6 +258,8 @@ function readProject(files) {
     p += 6 + size;
     if (id === 3) { const n = data[0] | (data[1] << 8); dec = new TextDecoder(PAGES[n] || (n >= 1250 && n <= 1258 ? `windows-${n}` : 'windows-1252')); }
     else if (id === 0x0d || id === 0x2f || id === 0x30 || id === 0x33) refs.push(dec.decode(data));
+    // 0x0e はほかのブックへの参照設定。前の4バイトは長さ
+    else if (id === 0x0e) refs.push(dec.decode(data.subarray(4)));
     else if (id === 0x19) modules.push(cur = { name: dec.decode(data) });
     else if (id === 0x47 && cur) cur.name = new TextDecoder('utf-16le').decode(data);
     else if (id === 0x1a && cur) cur.stream = dec.decode(data);
